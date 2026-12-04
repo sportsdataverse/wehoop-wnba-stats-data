@@ -16,9 +16,7 @@
 #
 # Cron (droplet, ET): 0 10 * 5-10 *
 # Ordering matters: the cutover's section-9.3 gate diffs the staged v3 season
-# against the LEGACY tree the daily compile commits here (the schedule; there is
-# no legacy pbp file after 2026, so pbp is checked against the raw store), and
-# the in_pbp restamp below must see the daily's season file, so this must run after
+# against the LEGACY tree the daily compile commits here, so this must run after
 # the 09:00 stats-raw refresh AND the compile that refresh dispatches -- hence
 # the pull first. A gate failure refuses the v3 publish and exits 1 (alerted);
 # leaguedash still runs.
@@ -113,20 +111,6 @@ elif "$PY" -m wnba_data_build.v3_backfill -s "$SEASON" -e "$SEASON" \
     for fam in "${!V3_KEY[@]}"; do
       tree_copy "v3_staging/wnba_${fam}_${SEASON}.parquet" "wnba_stats/${V3_KEY[$fam]}/parquet"
     done
-    # Stage 99 takes in_pbp from the v3 pbp file just copied, which lands after the
-    # daily compile already stamped this season. Restamp it here; an empty
-    # --built-dir leaves every other in_* flag as the daily set it. Non-fatal, as
-    # in the daily: the publish already happened.
-    if [ -n "${EXECUTE}" ]; then
-      STAMP_DIR="$(mktemp -d "/tmp/wnba_stamp_${SEASON}.XXXXXX")"
-      if "$PY" python/wnba_stats_99_schedule_master_creation.py \
-           --built-dir "${STAMP_DIR}" --season "${SEASON}" --stamp-only; then
-        TREE_PATHS+=("wnba_stats/schedules/parquet")
-      else
-        echo "::warning ::in_pbp restamp failed for ${SEASON}"
-      fi
-      rm -rf "${STAMP_DIR}"
-    fi
   else
     rc=1
   fi
