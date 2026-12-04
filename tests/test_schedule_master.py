@@ -198,6 +198,10 @@ def test_stamp_from_built_reads_in_pbp_from_the_v3_tree_file(tmp_path: Path):
 
 
 def test_stamp_from_built_without_a_base_keeps_in_pbp(tmp_path: Path):
+    """No base: in_pbp keeps its value, even with a stray built pbp file present."""
+    stray = tmp_path / "wnba_stats_pbp"
+    stray.mkdir()
+    pl.DataFrame({"game_id": ["1022599999"]}).write_parquet(stray / "play_by_play_2025.parquet")
     schedule = pl.DataFrame({"game_id": ["1022500001"], "in_pbp": [True]})
     assert stamp_from_built(schedule, tmp_path, 2025)["in_pbp"].to_list() == [True]
 
