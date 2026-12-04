@@ -224,7 +224,62 @@ def test_stamp_from_raw_uses_the_dataset_source_endpoint():
     endpoint_gids = {d.endpoint: {GIDS[0]} for d in GAME_LEVEL if d.endpoint}
     stamped = game_level(stamp_from_raw(_yearly("2023", GIDS), endpoint_gids))
     for dataset in GAME_LEVEL:
-        assert stamped[f"in_{dataset.key}"].to_list() == [True, False, False]
+        # in_pbp is never taken from raw presence; with no tree it keeps its value
+        want = [False] * 3 if dataset.key == "pbp" else [True, False, False]
+        assert stamped[f"in_{dataset.key}"].to_list() == want
+
+
+def test_stamp_from_raw_reads_in_pbp_from_the_v3_tree_file(tmp_path: Path):
+    """A captured game the v3 build dropped is not in the release: in_pbp stays false."""
+    endpoint_gids = {d.endpoint: {"1022500001", "1022599999"} for d in GAME_LEVEL if d.endpoint}
+    schedule = pl.DataFrame({"game_id": ["1022500001", "1022599999"]})
+    stamped = stamp_from_raw(schedule, endpoint_gids, season=2025, base=_v3_tree(tmp_path))
+    assert stamped["in_pbp"].to_list() == [True, False]
+    assert stamped[f"in_{_BUILT.key}"].to_list() == [True, True]
+
+
+def test_stamp_from_built_clears_in_pbp_when_the_tree_has_no_file(tmp_path: Path):
+    """A season the cutover has not published (or refused) carries no pbp."""
+    schedule = pl.DataFrame({"game_id": ["1022700001"], "in_pbp": [True]})
+    base = tmp_path / "tree"
+    base.mkdir()
+    assert stamp_from_built(schedule, tmp_path / "out", 2027, base=base)["in_pbp"].to_list() == [False]
+
+
+def _season_file(base: Path, season: int, gids: list[str], in_pbp: list[bool]) -> Path:
+    d = base / "schedules" / "parquet"
+    d.mkdir(parents=True, exist_ok=True)
+    path = d / f"wnba_stats_schedule_{season}.parquet"
+    frame = pl.DataFrame({"game_id": gids, "in_pbp": in_pbp})
+    frame = frame.with_columns([pl.lit(False).alias(c) for c in flag_columns() if c != "in_pbp"])
+    frame.write_parquet(path)
+    return path
+
+
+def test_stage_99_union_restamps_in_pbp_from_the_tree(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """The no-argument run repairs in_pbp for every season, so a game the tree file
+    gained after its season's daily restamp (the season's last game) is not left
+    false for good; a season file whose flags already agree is not rewritten."""
+    base = _v3_tree(tmp_path)
+    stale = _season_file(base, 2025, ["1022500001", "1022599999"], [False, True])
+    current = _season_file(base, 2024, ["1022400001"], [False])  # no 2024 tree file
+    before = current.stat().st_mtime_ns
+    built: list = []
+    monkeypatch.setattr(stage_99, "build_master", lambda frames: built.append(frames) or _raise())
+    with pytest.raises(_Stop):
+        stage_99.main(["--base", str(base)])
+    assert pl.read_parquet(stale)["in_pbp"].to_list() == [True, False]
+    assert current.stat().st_mtime_ns == before
+    # the master is built from the restamped files
+    assert [f["in_pbp"].to_list() for f in built[0]] == [[False], [True, False]]
+
+
+class _Stop(Exception):
+    pass
+
+
+def _raise():
+    raise _Stop
 
 
 def test_manifest_keeps_only_games_with_a_flag():
@@ -248,3 +303,20 @@ def test_coverage_grain_and_rates():
 def test_build_master_requires_frames():
     with pytest.raises(ValueError, match="at least one season frame"):
         build_master([])
+
+
+def test_stage_99_raw_root_reads_in_pbp_from_the_tree(tmp_path: Path):
+    """The --raw-root restamp takes in_pbp from the v3 tree file, not from a capture."""
+    base = _v3_tree(tmp_path)
+    target = _season_file(base, 2025, ["1022500001", "1022599999"], [False, False])
+    raw = tmp_path / "raw"
+    for endpoint in ("playbyplayv3", "boxscoretraditionalv3"):
+        (raw / endpoint / "2025").mkdir(parents=True)
+        for gid in ("1022500001", "1022599999"):
+            (raw / endpoint / "2025" / f"{gid}.json").write_text("{}", encoding="utf-8")
+
+    rc = stage_99.main(["--base", str(base), "--raw-root", str(raw), "--stamp-only"])
+    assert rc == 0
+    stamped = pl.read_parquet(target)
+    assert stamped["in_pbp"].to_list() == [True, False]  # 1022599999 is captured, not published
+    assert stamped["in_player_boxscores"].to_list() == [True, True]

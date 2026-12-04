@@ -21,7 +21,15 @@ files — the origin of every flag — by one of two sources:
   under ``--base`` (the build no longer writes a pbp file).
 * ``--raw-root <json base>``: raw-store presence of each dataset's source
   endpoint (faithful proxy — the reshaper is a pure function of the raw
-  store; used for full-history backfills on a machine with the -raw sibling).
+  store; used for full-history backfills on a machine with the -raw sibling),
+  except ``in_pbp``, read from the committed v3 tree file as above.
+
+Every run that rebuilds the master (no ``--stamp-only``) first restamps
+``in_pbp`` in every season file from the committed v3 tree files, rewriting
+only the files whose flag changes. The nightly season refresh commits a
+season's v3 pbp file after that day's in-loop stamp, so without this the
+season's last games would keep ``in_pbp`` false until the season was built
+again; the next daily run repairs them instead.
 
 WNBA seasons are bare calendar years (``--season 2025`` targets
 ``wnba_stats_schedule_2025.parquet``) — no span conversion, unlike the NBA
@@ -52,14 +60,41 @@ import polars as pl
 from wnba_data_build.master import (
     build_coverage,
     build_master,
+    flag_columns,
     games_in_data_repo,
     raw_store_game_ids,
     stamp_from_built,
     stamp_from_raw,
+    stamp_tree_flags,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 LEAGUE = "wnba_stats"
+
+
+def _season_of(path: Path) -> int:
+    """``wnba_stats_schedule_2025.parquet`` -> 2025."""
+    return int(path.stem.rsplit("_", 1)[1])
+
+
+def restamp_tree_flags(base: Path, paths: list[Path]) -> int:
+    """Restamp ``in_pbp`` in each season file from the tree; return how many changed.
+
+    A file is rewritten only when a flag changes, so an unchanged season leaves
+    nothing for the schedule commit to pick up.
+    """
+    changed = 0
+    for path in paths:
+        current = pl.read_parquet(path)
+        stamped = stamp_tree_flags(current, _season_of(path), base)
+        flags = list(flag_columns())
+        if all(c in current.columns for c in flags) and stamped.select(flags).equals(
+            current.select(flags)
+        ):
+            continue
+        stamped.write_parquet(path)
+        changed += 1
+    return changed
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -102,11 +137,16 @@ def main(argv: list[str] | None = None) -> int:
     elif args.raw_root is not None:
         endpoint_gids = raw_store_game_ids(args.raw_root)
         for path in paths:
-            stamp_from_raw(pl.read_parquet(path), endpoint_gids).write_parquet(path)
+            stamp_from_raw(
+                pl.read_parquet(path), endpoint_gids, season=_season_of(path), base=base
+            ).write_parquet(path)
         print(f"restamped {len(paths)} season file(s) from raw store {args.raw_root}")
 
     if args.stamp_only:
         return 0
+
+    n = restamp_tree_flags(base, paths)
+    print(f"in_pbp restamped from the v3 tree in {n} season file(s)")
 
     master = build_master(
         [pl.read_parquet(p) for p in sorted(season_dir.glob("wnba_stats_schedule_*.parquet"))]
