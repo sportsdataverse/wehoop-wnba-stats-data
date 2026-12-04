@@ -223,6 +223,25 @@ def test_cutover_blocks_a_season_with_no_stamp(tmp_path: Path) -> None:
     assert any(f["family"] == "build" and f["verdict"] == "MISSING_STAMP" for f in bad)
 
 
+def test_gate_build_fails_a_season_that_built_no_game() -> None:
+    """0 games built passes every other check: the build finding must not read OK."""
+    f = vg.gate_build(2010, _stamp(games_processed=0, games_indexed=0), key=K)
+    assert f["verdict"] == "DIFF"
+    assert "0 games built" in f["detail"] and "--allow-diff 2010:build" in f["detail"]
+    no_count = _stamp()
+    del no_count["games_processed"]
+    assert vg.gate_build(2010, no_count, key=K)["verdict"] == "DIFF"
+
+
+def test_cutover_blocks_a_zero_game_season_unless_explained(tmp_path: Path) -> None:
+    _stage(tmp_path, _stamp(cache_key=cache_key(), games_processed=0))
+    ok, bad, _ = vc.check_gate([2010], tmp_path, tmp_path, tmp_path, set())
+    assert not ok and any(f["family"] == "build" for f in bad)
+    _, bad, allowed = vc.check_gate([2010], tmp_path, tmp_path, tmp_path, {"2010:build"})
+    assert not any(f["family"] == "build" for f in bad)
+    assert any(f["family"] == "build" for f in allowed)
+
+
 def test_gate_build_fails_a_season_with_failed_games() -> None:
     f = vg.gate_build(2010, _stamp(games_failed=2), key=K)
     assert f["verdict"] == "DIFF" and "games_failed=2" in f["detail"]

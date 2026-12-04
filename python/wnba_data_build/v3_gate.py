@@ -157,6 +157,7 @@ def gate_build(
     cutover, which runs this gate, so a season the current engine did not build is
     never published beside seasons it did. A season where any game failed to build
     is ``DIFF`` too, as in the NBA gate: the parquets cannot show a game that raised.
+    So is a season that built no game at all, unless ``--allow-diff SEASON:build`` explains it.
     Matching the installed engine is not enough when that engine is stale:
     *unlocked* (from :func:`~wnba_data_build.cache_guard.lock_problem`) makes every
     season ``DIFF`` unless the installed sdv-py is the git commit ``uv.lock`` pins.
@@ -200,6 +201,15 @@ def gate_build(
         )
         return _finding(season, "build", "DIFF", detail)
     failed = int(stamp.get("games_failed") or 0)
+    if not failed and int(stamp.get("games_processed") or 0) == 0:
+        # A season that built no game reads green everywhere else: the schedule and pbp
+        # checks pass with no legacy file and no raw captures, and the cutover skips the
+        # empty families and exits 0. Only an explained --allow-diff SEASON:build passes it.
+        detail = (
+            f"0 games built -- check the raw store for this season, or explain it with "
+            f"--allow-diff {season}:build; {detail}"
+        )
+        return _finding(season, "build", "DIFF", detail)
     return _finding(season, "build", "DIFF" if failed else "OK", detail)
 
 
