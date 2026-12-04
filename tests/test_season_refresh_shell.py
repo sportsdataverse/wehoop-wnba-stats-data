@@ -161,3 +161,17 @@ def test_cutover_exit_code_decides_the_tree_copy_and_rc(tmp_path: Path, crc: int
 def test_the_script_and_the_cutover_agree_on_the_manifest_drift_code() -> None:
     assert vc.EXIT_MANIFEST_DRIFT == 4
     assert "    4)" in LIB.read_text(encoding="utf-8")
+
+def test_tree_copy_failure_sets_rc_and_stages_nothing(tmp_path: Path) -> None:
+    src = tmp_path / "rows.parquet"
+    pl.DataFrame({"a": [1]}).write_parquet(src)
+    blocker = tmp_path / "blocker"
+    blocker.write_text("a file, so mkdir -p under it fails")
+    r = _run(
+        f'EXECUTE=--execute; PY="$TEST_PY"; rc=0; TREE_PATHS=()\n'
+        f'tree_copy "{src.as_posix()}" "{(blocker / "sub").as_posix()}"\n'
+        f'echo "rc=$rc paths=${{#TREE_PATHS[@]}}"',
+        tmp_path,
+        TEST_PY=Path(sys.executable).as_posix(),
+    )
+    assert "could not copy" in r.stdout and "rc=1 paths=0" in r.stdout
