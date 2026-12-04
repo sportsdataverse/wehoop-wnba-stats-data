@@ -40,7 +40,7 @@ from typing import Any, Optional, Union
 import polars as pl
 
 from . import raw
-from .cache_guard import cache_key, identity_pinned, newest_dirs, sdv_identity
+from .cache_guard import cache_key, identity_pinned, lock_problem, newest_dirs, sdv_identity
 from .from_raw import ProcessedGame, process_game
 
 FAMILIES = ("schedule", "play_by_play", "possessions", "lineups")
@@ -458,6 +458,9 @@ def _log_cache_identity(
         f"PIPELINE_VERSION={ident['pipeline_version']} -> cache key {key} "
         f"({identity_cache_dir(cache_root, ident)}){' [--rebuild: not read]' if rebuild else ''}"
     )
+    unlocked = lock_problem(ident)
+    if unlocked:
+        _log(f"WARNING: {unlocked}; the gate and cutover will refuse what this run stages")
     if not identity_pinned(ident):
         _log(
             f"WARNING: sportsdataverse-py is not pinned (source={ident['sdv_source']}): "

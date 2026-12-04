@@ -473,11 +473,13 @@ def check_gate(
     repo_root: Path,
     raw_root: Path,
     allow: set[str],
+    *,
+    allow_unlocked: bool = False,
 ) -> tuple[bool, list[dict[str, Any]], list[dict[str, Any]]]:
     """Run the section-9.3 gate. Returns (ok, blocking findings, allowlisted findings)."""
     from .v3_gate import run_gate
 
-    findings, _ = run_gate(seasons, staging, repo_root, raw_root)
+    findings, _ = run_gate(seasons, staging, repo_root, raw_root, allow_unlocked=allow_unlocked)
     bad = [f for f in findings if f["verdict"] in _BAD_VERDICTS]
     allowed = [f for f in bad if f"{f['season']}:{f['family']}" in allow]
     blocking = [f for f in bad if f"{f['season']}:{f['family']}" not in allow]
@@ -920,6 +922,12 @@ def main(argv: Optional[list[str]] = None) -> int:
         help="override a family's target tag (repeatable)",
     )
     ap.add_argument(
+        "--allow-unlocked-sdv",
+        action="store_true",
+        help="do not require the installed sportsdataverse-py to be the uv.lock commit "
+        "(the gate still requires every season to be staged by the installed one)",
+    )
+    ap.add_argument(
         "--allow-diff",
         action="append",
         default=[],
@@ -1022,7 +1030,11 @@ def main(argv: Optional[list[str]] = None) -> int:
         return retire_legacy_assets(deletable, refused, args.release_repo, execute=args.execute)
 
     _log(f"gate: seasons {seasons[0]}-{seasons[-1]} staging={staging}")
-    ok, blocking, allowed = check_gate(seasons, staging, repo_root, raw_root, allow)
+    if args.allow_unlocked_sdv:
+        _log("WARNING: --allow-unlocked-sdv: the installed sdv-py is NOT checked against uv.lock")
+    ok, blocking, allowed = check_gate(
+        seasons, staging, repo_root, raw_root, allow, allow_unlocked=args.allow_unlocked_sdv
+    )
     _log(f"gate {'PASS' if ok else 'FAIL'} ({len(blocking)} blocking, {len(allowed)} allowlisted)")
 
     # The manifest is read-only and is written even when the gate fails -- the

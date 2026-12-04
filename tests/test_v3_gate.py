@@ -6,12 +6,21 @@ import json
 from pathlib import Path
 
 import polars as pl
+import pytest
+from wnba_data_build import cache_guard
 from wnba_data_build import v3_backfill as vb
 from wnba_data_build import v3_cutover as vc
 from wnba_data_build import v3_gate as vg
 from wnba_data_build.cache_guard import cache_key
 
 K = "sdv-0.2.0-git-" + "a" * 40 + "-pv7"
+STALE = "installed sdv-py is sdv-0.2.0-git-0d857c6b-pv7 but uv.lock pins f0c8dcc5"
+
+
+@pytest.fixture(autouse=True)
+def _locked_engine(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Gate tests run as if the installed sdv-py were the uv.lock one; lock tests override."""
+    monkeypatch.setattr(cache_guard, "lock_problem", lambda *a, **k: None)
 
 
 def _sched(rows: list[tuple[str, int, int]]) -> pl.DataFrame:
@@ -212,3 +221,53 @@ def test_cutover_blocks_a_season_with_no_stamp(tmp_path: Path) -> None:
     ok, bad, _ = vc.check_gate([2010], tmp_path, tmp_path, tmp_path, set())
     assert not ok
     assert any(f["family"] == "build" and f["verdict"] == "MISSING_STAMP" for f in bad)
+
+
+def test_gate_build_fails_a_season_with_failed_games() -> None:
+    f = vg.gate_build(2010, _stamp(games_failed=2), key=K)
+    assert f["verdict"] == "DIFF" and "games_failed=2" in f["detail"]
+
+
+def test_gate_build_fails_every_season_when_the_engine_is_not_the_locked_one() -> None:
+    f = vg.gate_build(2010, _stamp(), key=K, unlocked=STALE)
+    assert f["verdict"] == "DIFF"
+    assert STALE in f["detail"] and "--allow-unlocked-sdv" in f["detail"]
+
+
+def test_run_gate_checks_the_installed_engine_against_uv_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A stale but pinned venv (python/.venv at 0d857c6b) stages under its own key; its gate refuses."""
+    _stage(tmp_path, _stamp(cache_key=cache_key()))
+    monkeypatch.setattr(cache_guard, "lock_problem", lambda *a, **k: STALE)
+    findings, code = vg.run_gate([2010], tmp_path, tmp_path, tmp_path)
+    assert _build_finding(findings)["verdict"] == "DIFF" and code == 1
+    assert STALE in str(_build_finding(findings)["detail"])
+    findings, _ = vg.run_gate([2010], tmp_path, tmp_path, tmp_path, allow_unlocked=True)
+    assert _build_finding(findings)["verdict"] == "OK"
+
+
+def test_cutover_blocks_when_the_engine_is_not_the_locked_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _stage(tmp_path, _stamp(cache_key=cache_key()))
+    monkeypatch.setattr(cache_guard, "lock_problem", lambda *a, **k: STALE)
+    ok, bad, _ = vc.check_gate([2010], tmp_path, tmp_path, tmp_path, set())
+    assert not ok and any(STALE in f["detail"] for f in bad)
+    _, bad, _ = vc.check_gate([2010], tmp_path, tmp_path, tmp_path, set(), allow_unlocked=True)
+    assert not any(f["family"] == "build" for f in bad)
+
+
+def test_gate_cli_passes_allow_unlocked_sdv_through(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: dict = {}
+
+    def fake_run_gate(seasons, staging, repo, raw, **kw):  # noqa: ANN001, ANN202
+        seen.update(kw)
+        return [], 0
+
+    monkeypatch.setattr(vg, "run_gate", fake_run_gate)
+    args = ["-s", "2010", "-e", "2010", "--repo-root", str(tmp_path)]
+    assert vg.main(args) == 0 and seen == {"allow_unlocked": False}
+    assert vg.main([*args, "--allow-unlocked-sdv"]) == 0 and seen == {"allow_unlocked": True}

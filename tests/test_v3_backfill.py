@@ -186,3 +186,28 @@ def test_a_failed_rebuild_leaves_the_season_undone(
     with pytest.raises(RuntimeError):
         vb.build_season(tmp_path / "raw", 2025, staging, tmp_path / "cache", rebuild=True)
     assert not vb.season_done(staging, 2025, cache_key())
+
+
+def _main_kwargs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *flags: str) -> dict:
+    """Run the CLI with build_season stubbed; return the kwargs it passed."""
+    seen: dict = {}
+
+    def fake_build_season(raw_root, season, staging, cache_root, **kw):  # noqa: ANN001, ANN202
+        seen.update(kw)
+        return {"season": season, "status": "built", "games_failed": 0}
+
+    monkeypatch.setattr(vb, "build_season", fake_build_season)
+    monkeypatch.setattr(vb, "_log_cache_identity", lambda *a, **k: None)
+    (tmp_path / "raw").mkdir(parents=True)
+    argv = ["-s", "2010", "-e", "2010", "--raw-root", str(tmp_path / "raw")]
+    argv += ["--staging", str(tmp_path / "s"), "--cache-dir", str(tmp_path / "c"), *flags]
+    assert vb.main(argv) == 0
+    return seen
+
+
+def test_main_passes_allow_unpinned_cache_through(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert _main_kwargs(tmp_path / "a", monkeypatch)["allow_unpinned"] is False
+    flagged = _main_kwargs(tmp_path / "b", monkeypatch, "--allow-unpinned-cache")
+    assert flagged["allow_unpinned"] is True
