@@ -908,3 +908,26 @@ def test_execute_fails_when_a_published_season_is_not_in_the_manifest(
     assert gh.uploads(), "the assets are uploaded first; the drift is reported after"
     assert seen == [["wnba_stats_pbp"]]
 
+
+def test_families_without_schedule_still_gate_the_schedule(tmp_path, monkeypatch):
+    """--families narrows what is uploaded, never what is gated: the pbp score check
+    reads the staged schedule, so a schedule DIFF must still block a pbp-only run."""
+    staging = tmp_path / "v3_staging"
+    _stage(staging, 2027)
+    no_schedule = {k: t for k, t in vc.TARGETS.items() if k != "schedule"}
+    rows = vc.stage_rows(staging, [2027], no_schedule, formats=("parquet",))
+    assert {r["family"] for r in rows} == set(no_schedule)
+
+    gh = FakeGh()
+    monkeypatch.setattr(vc, "_gh_runner", gh)
+    finding = {
+        "season": 2027,
+        "family": "schedule",
+        "verdict": "DIFF",
+        "detail": "score_mismatch=1",
+    }
+    monkeypatch.setattr(v3_gate, "run_gate", _fake_gate([finding]))
+    argv = ["-s", "2027", "-e", "2027", "--repo-root", str(tmp_path), "--staging", str(staging)]
+    argv += ["--families", ",".join(no_schedule), "--no-readme", "--execute"]
+    assert vc.main(argv) == 1
+    assert gh.uploads() == []
