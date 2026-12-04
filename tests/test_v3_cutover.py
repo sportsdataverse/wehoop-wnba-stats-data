@@ -13,6 +13,15 @@ from wnba_data_build import v3_gate
 # --------------------------------------------------------------------------- helpers
 
 
+@pytest.fixture(autouse=True)
+def _manifests_agree(monkeypatch):
+    """The season-manifest check reads the live release; offline it agrees unless a
+    test says otherwise (see the manifest_drift tests)."""
+    calls = []
+    monkeypatch.setattr(vc, "check_tags", lambda tags, repo, **kw: calls.append(list(tags)) or [])
+    return calls
+
+
 def _stage(staging, season, families=vc.TARGETS, rows=3):
     """Write a tiny staged parquet per family; return {family: path}."""
     staging.mkdir(parents=True, exist_ok=True)
@@ -861,3 +870,41 @@ def test_tag_override_rejects_a_bad_pair():
         vc._parse_tag_overrides(["lineups"], vc.TARGETS)
     with pytest.raises(SystemExit):
         vc._parse_tag_overrides(["nope=t"], vc.TARGETS)
+
+
+def test_manifest_drift_checks_only_repo_maintained_manifests(monkeypatch, _manifests_agree):
+    tags = ["wnba_stats_game_lineups", "wnba_stats_pbp", "wnba_stats_possessions"]
+    assert vc.manifest_drift(tags, "repo") == 0
+    assert _manifests_agree == [["wnba_stats_pbp"]]
+    monkeypatch.setattr(
+        vc, "check_tags", lambda tags, repo, **kw: [f"{tags[0]}: published but unlisted: [2027]"]
+    )
+    assert vc.manifest_drift(tags, "repo") == 1
+
+
+@pytest.mark.parametrize("readme", [["--no-readme"], []], ids=["no-readme", "readme"])
+def test_execute_fails_when_a_published_season_is_not_in_the_manifest(
+    tmp_path, monkeypatch, readme
+):
+    """The daily build no longer publishes to wnba_stats_pbp, so the cutover is what
+    must report a season its upload left out of that tag's manifest."""
+    staging = tmp_path / "v3_staging"
+    _stage(staging, 2027)
+    gh = FakeGh()
+    monkeypatch.setattr(vc, "_gh_runner", gh)
+    monkeypatch.setattr(v3_gate, "run_gate", _fake_gate([]))
+    seen = []
+    monkeypatch.setattr(
+        vc,
+        "check_tags",
+        lambda tags, repo, **kw: (
+            seen.append(list(tags)) or ["wnba_stats_pbp: published but unlisted: [2027]"]
+        ),
+    )
+    argv = ["-s", "2027", "-e", "2027", "--repo-root", str(tmp_path), "--staging", str(staging)]
+    argv += ["--families", "play_by_play,possessions,lineups", *readme, "--execute"]
+
+    assert vc.main(argv) == 1
+    assert gh.uploads(), "the assets are uploaded first; the drift is reported after"
+    assert seen == [["wnba_stats_pbp"]]
+
