@@ -141,6 +141,68 @@ def _finding(season: int, family: str, verdict: str, detail: str) -> dict[str, A
     return {"season": season, "family": family, "verdict": verdict, "detail": detail}
 
 
+def gate_build(
+    season: int,
+    stamp: Optional[dict[str, Any]],
+    *,
+    key: str,
+    unlocked: Optional[str] = None,
+) -> dict[str, Any]:
+    """One season's build-family finding: was it staged by the installed sdv-py?
+
+    Reads the backfill's build stamp (:func:`~wnba_data_build.v3_backfill.read_stamp`).
+    A season with no stamp (staged before stamps existed) is ``MISSING_STAMP``; one
+    whose stamp records another :func:`~wnba_data_build.cache_guard.cache_key` than
+    *key*, or an unpinned identity (a local checkout), is ``DIFF``. Both block the
+    cutover, which runs this gate, so a season the current engine did not build is
+    never published beside seasons it did. A season where any game failed to build
+    is ``DIFF`` too, as in the NBA gate: the parquets cannot show a game that raised.
+    Matching the installed engine is not enough when that engine is stale:
+    *unlocked* (from :func:`~wnba_data_build.cache_guard.lock_problem`) makes every
+    season ``DIFF`` unless the installed sdv-py is the git commit ``uv.lock`` pins.
+
+    Args:
+        season: Bare-year season.
+        stamp: The season's build stamp dict, or ``None`` when absent.
+        key: The installed sdv-py's cache key.
+        unlocked: Why the installed sdv-py is not the locked one, or ``None``.
+
+    Returns:
+        A finding whose verdict is ``OK`` / ``DIFF`` / ``MISSING_STAMP``.
+    """
+    if stamp is None:
+        return _finding(
+            season,
+            "build",
+            "MISSING_STAMP",
+            f"no wnba_build_stamp_{season}.json -- rerun the backfill for this season "
+            f"(--rebuild -s {season} -e {season})",
+        )
+    detail = (
+        f"games_indexed={stamp.get('games_indexed')} games_failed={stamp.get('games_failed')} "
+        f"games_uncaptured={stamp.get('games_uncaptured')} "
+        f"games_processed={stamp.get('games_processed')}"
+    )
+    if unlocked:
+        detail = f"{unlocked} (or --allow-unlocked-sdv); {detail}"
+        return _finding(season, "build", "DIFF", detail)
+    staged_key = stamp.get("cache_key")
+    if staged_key != key:
+        detail = (
+            f"staged by sdv-py {staged_key}, installed is {key} -- rerun the backfill for "
+            f"this season (--rebuild -s {season} -e {season}); {detail}"
+        )
+        return _finding(season, "build", "DIFF", detail)
+    if stamp.get("sdv_pinned") is not True:
+        detail = (
+            f"staged by an unpinned sdv-py ({staged_key}: no commit or archive hash) -- rerun "
+            f"the backfill for this season from a locked install; {detail}"
+        )
+        return _finding(season, "build", "DIFF", detail)
+    failed = int(stamp.get("games_failed") or 0)
+    return _finding(season, "build", "DIFF" if failed else "OK", detail)
+
+
 def gate_schedule(
     season: int,
     staged: Optional[pl.DataFrame],
@@ -257,16 +319,27 @@ def run_gate(
     staging: Union[str, Path],
     repo_root: Union[str, Path],
     raw_root: Union[str, Path],
+    *,
+    allow_unlocked: bool = False,
 ) -> "tuple[list[dict[str, Any]], int]":
-    """Gate every season; returns (findings, exit_code)."""
-    from .v3_backfill import season_paths
+    """Gate every season; returns (findings, exit_code).
 
+    ``allow_unlocked`` skips the check that the installed sdv-py is the ``uv.lock``
+    commit (:func:`~wnba_data_build.cache_guard.lock_problem`); the staged-key check
+    still runs.
+    """
+    from . import cache_guard
+    from .v3_backfill import read_stamp, season_paths
+
+    key = cache_guard.cache_key()
+    unlocked = None if allow_unlocked else cache_guard.lock_problem()
     findings: list[dict[str, Any]] = []
     for season in seasons:
         paths = season_paths(staging, season)
         staged_sched = _read_optional(paths["schedule"])
         staged_pbp = _read_optional(paths["play_by_play"])
         raw_ids = raw_captured_ids(raw_root, season)
+        findings.append(gate_build(season, read_stamp(staging, season), key=key, unlocked=unlocked))
         findings.append(
             gate_schedule(
                 season,
@@ -284,7 +357,7 @@ def run_gate(
                 raw_ids,
             )
         )
-    bad = {"DIFF", "MISSING_STAGED"}
+    bad = {"DIFF", "MISSING_STAGED", "MISSING_STAMP"}
     exit_code = 1 if any(f["verdict"] in bad for f in findings) else 0
     return findings, exit_code
 
@@ -302,6 +375,11 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap.add_argument(
         "--raw-root", default=None, help="default: sibling wehoop-wnba-stats-raw wnba_stats/json"
     )
+    ap.add_argument(
+        "--allow-unlocked-sdv",
+        action="store_true",
+        help="do not require the installed sportsdataverse-py to be the uv.lock commit",
+    )
     args = ap.parse_args(argv)
 
     from .v3_backfill import repo_root_default
@@ -315,7 +393,9 @@ def main(argv: Optional[list[str]] = None) -> int:
     )
 
     seasons = list(range(args.start_season, args.end_season + 1))
-    findings, exit_code = run_gate(seasons, staging, repo, raw_root)
+    findings, exit_code = run_gate(
+        seasons, staging, repo, raw_root, allow_unlocked=args.allow_unlocked_sdv
+    )
     print(f"{'season':>6} {'family':<14} {'verdict':<14} detail")
     for f in findings:
         print(f"{f['season']:>6} {f['family']:<14} {f['verdict']:<14} {f['detail']}")

@@ -66,9 +66,10 @@ SEASON="${1:-$(date -u +%Y)}"
 EXECUTE="--execute"; LD_MODE="--publish"
 if [ "${2:-}" = "-n" ]; then EXECUTE=""; LD_MODE="--dry-run"; fi
 RAW_ROOT="${WNBA_RAW_STORE:-/mnt/sdv_repos/wehoop-wnba-stats-raw/wnba_stats/json}"
-# A fresh per-game cache every run: the cache is keyed by game id only, so a
-# sdv-py bump (daily lock commits) would otherwise keep serving frames the old
-# engine built. A cold season rebuild measured 65 s (334 games, 2026-09-30).
+# A fresh per-game cache every run. The cache is keyed on the installed sdv-py
+# (version + commit + PIPELINE_VERSION) and --rebuild does not read it, so this is
+# belt and braces against the daily lock commits. A cold season rebuild measured
+# 65 s (334 games, 2026-09-30).
 CACHE_DIR="$(mktemp -d "/tmp/wnba_v3_cache_${SEASON}.XXXXXX")"
 trap 'rm -rf "${CACHE_DIR}"' EXIT
 
