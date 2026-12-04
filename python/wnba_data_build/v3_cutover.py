@@ -152,7 +152,7 @@ TARGETS: dict[str, Target] = {
 #: sibling and so a later-created tag cannot be forgotten.
 RETIRE_TAGS = ("wnba_stats_pbpv3", "wnba_stats_possessions_v3", "wnba_stats_lineups_v3")
 
-_BAD_VERDICTS = {"DIFF", "MISSING_STAGED"}
+_BAD_VERDICTS = {"DIFF", "MISSING_STAGED", "MISSING_STAMP"}
 
 
 def _log(msg: str) -> None:

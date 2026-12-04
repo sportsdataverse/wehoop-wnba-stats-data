@@ -2,8 +2,16 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import polars as pl
+from wnba_data_build import v3_backfill as vb
+from wnba_data_build import v3_cutover as vc
 from wnba_data_build import v3_gate as vg
+from wnba_data_build.cache_guard import cache_key
+
+K = "sdv-0.2.0-git-" + "a" * 40 + "-pv7"
 
 
 def _sched(rows: list[tuple[str, int, int]]) -> pl.DataFrame:
@@ -120,4 +128,87 @@ def test_gate_missing_staged_is_fatal() -> None:
 def test_run_gate_exit_code(tmp_path) -> None:
     findings, code = vg.run_gate([2010], tmp_path, tmp_path, tmp_path)
     assert code == 1
-    assert {f["verdict"] for f in findings} == {"MISSING_STAGED"}
+    assert {f["verdict"] for f in findings} == {"MISSING_STAGED", "MISSING_STAMP"}
+
+
+def _stamp(**kw: object) -> dict[str, object]:
+    base: dict[str, object] = {
+        "season": 2010,
+        "games_indexed": 2,
+        "games_failed": 0,
+        "games_uncaptured": 0,
+        "games_processed": 2,
+        "cache_key": K,
+        "sdv_pinned": True,
+    }
+    base.update(kw)
+    return base
+
+
+def test_gate_build_ok_when_staged_by_the_installed_engine() -> None:
+    assert vg.gate_build(2010, _stamp(), key=K)["verdict"] == "OK"
+
+
+def test_gate_build_flags_a_season_with_no_stamp() -> None:
+    f = vg.gate_build(2010, None, key=K)
+    assert f["verdict"] == "MISSING_STAMP"
+    assert "rerun the backfill" in f["detail"]
+
+
+def test_gate_build_fails_a_season_staged_by_another_engine() -> None:
+    other = "sdv-0.2.0-git-" + "b" * 40 + "-pv7"
+    f = vg.gate_build(2010, _stamp(cache_key=other), key=K)
+    assert f["verdict"] == "DIFF"
+    assert other in f["detail"] and K in f["detail"]
+    assert "rerun the backfill" in f["detail"]
+
+
+def test_gate_build_fails_a_season_staged_by_an_unpinned_engine() -> None:
+    f = vg.gate_build(2010, _stamp(sdv_pinned=False), key=K)
+    assert f["verdict"] == "DIFF"
+    assert "unpinned" in f["detail"]
+
+
+def _write_staged(staging: Path) -> None:
+    frames = {
+        "schedule": _sched([("1021000001", 80, 70)]),
+        "play_by_play": pl.DataFrame(
+            {"game_id": ["1021000001"], "score_home": [80], "score_away": [70]}
+        ),
+    }
+    for fam, p in vb.season_paths(staging, 2010).items():
+        frames.get(fam, pl.DataFrame({"game_id": ["1021000001"]})).write_parquet(p)
+
+
+def _stage(tmp_path: Path, stamp: dict[str, object]) -> None:
+    _write_staged(tmp_path)
+    vb.stamp_path(tmp_path, 2010).write_text(json.dumps(stamp), encoding="utf-8")
+
+
+def _build_finding(findings: list[dict[str, object]]) -> dict[str, object]:
+    return next(f for f in findings if f["family"] == "build")
+
+
+def test_run_gate_reads_the_stamp_and_compares_the_installed_key(tmp_path: Path) -> None:
+    _stage(tmp_path, _stamp(cache_key=cache_key()))
+    findings, _ = vg.run_gate([2010], tmp_path, tmp_path, tmp_path)
+    assert _build_finding(findings)["verdict"] == "OK"
+
+    _stage(tmp_path, _stamp(cache_key=K))
+    findings, code = vg.run_gate([2010], tmp_path, tmp_path, tmp_path)
+    assert _build_finding(findings)["verdict"] == "DIFF"
+    assert code == 1
+
+
+def test_cutover_blocks_a_season_staged_by_another_engine(tmp_path: Path) -> None:
+    _stage(tmp_path, _stamp(cache_key=K))
+    ok, bad, _ = vc.check_gate([2010], tmp_path, tmp_path, tmp_path, set())
+    assert not ok
+    assert any(f["family"] == "build" and f["verdict"] == "DIFF" for f in bad)
+
+
+def test_cutover_blocks_a_season_with_no_stamp(tmp_path: Path) -> None:
+    _write_staged(tmp_path)
+    ok, bad, _ = vc.check_gate([2010], tmp_path, tmp_path, tmp_path, set())
+    assert not ok
+    assert any(f["family"] == "build" and f["verdict"] == "MISSING_STAMP" for f in bad)

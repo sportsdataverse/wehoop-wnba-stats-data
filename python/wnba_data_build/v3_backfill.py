@@ -21,7 +21,9 @@ keyed on the installed sportsdataverse-py (:func:`~wnba_data_build.cache_guard.c
 version + git commit + ``PIPELINE_VERSION``): a game cached, or a season staged (its
 ``wnba_build_stamp_{season}.json``), by any other engine is rebuilt, never reused.
 ``--rebuild`` ignores the per-game cache too and recompiles every game of the seasons it
-builds. Each season logs its cache key and hit/miss counts.
+builds. An unpinned sportsdataverse-py (a local checkout or directory install:
+:func:`~wnba_data_build.cache_guard.identity_pinned`) rebuilds everything unless
+``--allow-unpinned-cache``. Each season logs its cache key and hit/miss counts.
 """
 
 from __future__ import annotations
@@ -38,7 +40,7 @@ from typing import Any, Optional, Union
 import polars as pl
 
 from . import raw
-from .cache_guard import cache_key, sdv_identity, sdv_install_is_local
+from .cache_guard import cache_key, identity_pinned, newest_dirs, sdv_identity
 from .from_raw import ProcessedGame, process_game
 
 FAMILIES = ("schedule", "play_by_play", "possessions", "lineups")
@@ -114,17 +116,15 @@ def read_stamp(staging: Union[str, Path], season: int) -> Optional[dict[str, Any
     return loaded
 
 
-def season_done(staging: Union[str, Path], season: int, key: Optional[str] = None) -> bool:
-    """True when all four staged parquets exist (the resume checkpoint).
+def season_done(staging: Union[str, Path], season: int, key: str) -> bool:
+    """True when all four staged parquets exist under *key* (the resume checkpoint).
 
-    With *key*, the season's build stamp must also record that same
+    The season's build stamp must record that same
     :func:`~wnba_data_build.cache_guard.cache_key`: a season staged by another
     sportsdataverse-py (or before stamps existed) is not done.
     """
     if not all(p.exists() for p in season_paths(staging, season).values()):
         return False
-    if key is None:
-        return True
     stamp = read_stamp(staging, season)
     return stamp is not None and stamp.get("cache_key") == key
 
@@ -242,21 +242,26 @@ def _read_game_cache(
     game_id: str,
     *,
     identity: Optional[dict[str, Any]] = None,
+    allow_unpinned: bool = False,
 ) -> Optional[ProcessedGame]:
     """One game's cached frames under *identity* (default: the installed sdv-py), else None.
 
     Only that identity's directory is read, so a game cached by another
-    sportsdataverse-py version, commit or ``PIPELINE_VERSION`` is a miss.
+    sportsdataverse-py version, source, commit or ``PIPELINE_VERSION`` is a miss. So is
+    every game when the identity is not pinned and *allow_unpinned* is False, and a
+    cache file that cannot be read.
     """
-    paths = _cache_paths(cache_root, season, game_id, identity)
+    ident = sdv_identity() if identity is None else identity
+    if not (allow_unpinned or identity_pinned(ident)):
+        return None
+    paths = _cache_paths(cache_root, season, game_id, ident)
     if not all(p.exists() for p in paths.values()):
         return None
-    return ProcessedGame(
-        game_id=str(game_id).zfill(10),
-        enhanced_pbp=pl.read_parquet(paths["enhanced_pbp"]),
-        on_court=pl.read_parquet(paths["on_court"]),
-        possessions=pl.read_parquet(paths["possessions"]),
-    )
+    try:
+        frames = {name: pl.read_parquet(path) for name, path in paths.items()}
+    except Exception:  # noqa: BLE001 - a truncated/corrupt cache file is a miss, not a crash
+        return None
+    return ProcessedGame(game_id=str(game_id).zfill(10), **frames)
 
 
 def _write_game_cache(
@@ -285,14 +290,17 @@ def build_season(
     *,
     rebuild: bool = False,
     identity: Optional[dict[str, Any]] = None,
+    allow_unpinned: bool = False,
 ) -> dict[str, Any]:
     """Build one season's four staged parquets from the raw store.
 
     Skips entirely (``status="skipped"``) when the four parquets already exist,
     were staged under the installed sdv-py's cache key, and ``rebuild`` is False.
     The per-game cache is read only under that same key, and not at all when
-    ``rebuild`` is True. A game the engine cannot ground costs that game,
-    not the season (mirrors :func:`.from_raw.process_game`).
+    ``rebuild`` is True. An unpinned sdv-py (a local checkout or directory
+    install) rebuilds as if ``rebuild`` were True unless ``allow_unpinned``. A game
+    the engine cannot ground costs that game, not the season (mirrors
+    :func:`.from_raw.process_game`).
 
     Args:
         raw_root: Raw-store json root.
@@ -303,17 +311,30 @@ def build_season(
             instead of reading the per-game cache.
         identity: The sdv-py identity to key on. Defaults to the installed one
             (:func:`~wnba_data_build.cache_guard.sdv_identity`).
+        allow_unpinned: Reuse the cache and staged seasons even when the identity
+            is not pinned (``--allow-unpinned-cache``).
 
     Returns:
-        The season's build summary, including ``cache_key``, ``cache_hits`` and
-        ``cache_misses``.
+        The season's build summary (also the build stamp), including ``cache_key``,
+        ``sdv_pinned``, ``cache_hits`` and ``cache_misses``.
     """
-    key = cache_key(identity)
-    if not rebuild and season_done(staging, season, key):
-        return {"season": season, "status": "skipped"}
-    if not rebuild and season_done(staging, season):
-        prior_key = (read_stamp(staging, season) or {}).get("cache_key")
-        _log(f"season {season} staged under cache key {prior_key} != {key} -- rebuilding")
+    ident = sdv_identity() if identity is None else identity
+    key = cache_key(ident)
+    pinned = identity_pinned(ident)
+    reuse = pinned or allow_unpinned
+    if not reuse and not rebuild:
+        _log(
+            f"season {season}: sdv-py {key} is not pinned to a commit or archive hash -- "
+            "rebuilding without the cache (--allow-unpinned-cache to reuse it)"
+        )
+    if not rebuild and reuse and season_done(staging, season, key):
+        return {**(read_stamp(staging, season) or {}), "season": season, "status": "skipped"}
+    prior = read_stamp(staging, season)
+    if not rebuild and reuse and prior is not None and prior.get("cache_key") != key:
+        _log(
+            f"season {season} staged under cache key {prior.get('cache_key')} != {key} "
+            "-- rebuilding"
+        )
 
     # Drop the checkpoint first: a rebuild that fails part-way must not leave four parquets that mark
     # the mixed old/new season done. Lineups is the last file written, so all four exist again only
@@ -333,7 +354,13 @@ def build_season(
         if gid not in captured:
             uncaptured.append(gid)
             continue
-        pg = None if rebuild else _read_game_cache(cache_root, season, gid, identity=identity)
+        pg = (
+            None
+            if rebuild or not reuse
+            else _read_game_cache(
+                cache_root, season, gid, identity=ident, allow_unpinned=allow_unpinned
+            )
+        )
         if pg is not None:
             hits += 1
         else:
@@ -356,13 +383,14 @@ def build_season(
                     game_id=pl.lit(got.game_id), season=pl.lit(season, dtype=pl.Int64)
                 ),
             )
-            _write_game_cache(cache_root, season, pg, identity=identity)
+            _write_game_cache(cache_root, season, pg, identity=ident)
         processed.append(pg)
         if n % 50 == 0:
             _log(f"  season {season}: {n}/{len(game_ids)} games ({len(failed)} failed)")
     _log(
         f"  season {season} cache key={key}: {hits} hit, {misses} miss"
         + (" (--rebuild: cache not read)" if rebuild else "")
+        + ("" if reuse else " (unpinned sdv-py: cache not read)")
     )
 
     paths = season_paths(staging, season)
@@ -408,6 +436,7 @@ def build_season(
         "games_with_lineups": games_with_lineups,
         "rows": rows,
         "cache_key": key,
+        "sdv_pinned": pinned,
         "cache_hits": hits,
         "cache_misses": misses,
         "secs": round(time.time() - t0, 1),
@@ -417,38 +446,40 @@ def build_season(
     return summary
 
 
-def _log_cache_identity(cache_root: Union[str, Path], *, rebuild: bool) -> None:
+def _log_cache_identity(
+    cache_root: Union[str, Path], *, rebuild: bool, allow_unpinned: bool
+) -> None:
     """Log the cache identity in use and any cache content it will never read."""
     ident = sdv_identity()
     key = cache_key(ident)
     _log(
-        f"sdv-py identity: version={ident['sdv_version']} commit={ident['sdv_commit']} "
+        f"sdv-py identity: version={ident['sdv_version']} source={ident['sdv_source']} "
+        f"commit={ident['sdv_commit']} archive={ident['sdv_archive']} "
         f"PIPELINE_VERSION={ident['pipeline_version']} -> cache key {key} "
         f"({identity_cache_dir(cache_root, ident)}){' [--rebuild: not read]' if rebuild else ''}"
     )
-    if ident["sdv_commit"] is None:
+    if not identity_pinned(ident):
         _log(
-            "WARNING: sportsdataverse-py has no recorded git commit; the cache is keyed on its "
-            "version alone"
+            f"WARNING: sportsdataverse-py is not pinned (source={ident['sdv_source']}): "
             + (
-                " and it is a local-directory install, so edits to that checkout do NOT change "
-                "the key -- pass --rebuild after changing sdv-py"
-                if sdv_install_is_local()
-                else ""
+                "--allow-unpinned-cache set, so the cache and staged seasons ARE reused and "
+                "edits to that code do NOT change the key"
+                if allow_unpinned
+                else "every season is rebuilt and the cache is not read"
             )
         )
     root = Path(cache_root)
     if root.is_dir():
-        legacy = sorted(p.name for p in root.glob("games_*") if p.is_dir())
-        others = sorted(
-            p.name
-            for p in root.iterdir()
-            if p.is_dir() and p.name.startswith("sdv-") and p.name != key
-        )
+        dirs = [(p.name, p.stat().st_mtime) for p in root.iterdir() if p.is_dir()]
+        legacy = [d for d in dirs if d[0].startswith("games_")]
+        others = [d for d in dirs if d[0].startswith("sdv-") and d[0] != key]
         if legacy:
             _log(f"ignoring {len(legacy)} unkeyed legacy cache dirs under {root} (never read)")
         if others:
-            _log(f"ignoring {len(others)} cache dirs of other sdv-py identities: {others}")
+            _log(
+                f"ignoring {len(others)} cache dirs of other sdv-py identities "
+                f"(newest: {newest_dirs(others)})"
+            )
 
 
 def main(argv: Optional[list[str]] = None) -> int:
@@ -475,6 +506,12 @@ def main(argv: Optional[list[str]] = None) -> int:
         action="store_true",
         help="rebuild seasons whose staged parquets exist, ignoring the per-game cache",
     )
+    ap.add_argument(
+        "--allow-unpinned-cache",
+        action="store_true",
+        help="reuse the cache and staged seasons even when sdv-py is a local or directory "
+        "install (no commit or archive hash): edits to that code then go unnoticed",
+    )
     args = ap.parse_args(argv)
 
     repo = repo_root_default()
@@ -494,11 +531,18 @@ def main(argv: Optional[list[str]] = None) -> int:
         f"v3 backfill seasons {args.start_season}-{args.end_season} "
         f"raw={raw_root} staging={staging} cache={cache_root}"
     )
-    _log_cache_identity(cache_root, rebuild=args.rebuild)
+    _log_cache_identity(cache_root, rebuild=args.rebuild, allow_unpinned=args.allow_unpinned_cache)
     failures = 0
     for season in range(args.start_season, args.end_season + 1):
         try:
-            summary = build_season(raw_root, season, staging, cache_root, rebuild=args.rebuild)
+            summary = build_season(
+                raw_root,
+                season,
+                staging,
+                cache_root,
+                rebuild=args.rebuild,
+                allow_unpinned=args.allow_unpinned_cache,
+            )
         except Exception as exc:  # noqa: BLE001 - keep the range going, report at exit
             failures += 1
             _log(f"season {season} ERROR: {type(exc).__name__}: {exc}")
