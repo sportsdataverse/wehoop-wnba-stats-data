@@ -69,17 +69,44 @@ def _ensure_flags(schedule: pl.DataFrame) -> pl.DataFrame:
     return out.with_columns([pl.col(c).cast(pl.Boolean) for c in flag_columns()])
 
 
-def stamp_from_built(schedule: pl.DataFrame, built_dir: str | Path, season: int) -> pl.DataFrame:
+#: Flags read from a committed tree file rather than this run's build output:
+#: ``key -> (tree dir, file stem)`` under ``base``, as in the NBA twin's
+#: ``FLAG_SOURCES``. ``pbp`` is not written by the build CLI
+#: (``published=False``); its published file is the v3 pipeline's
+#: ``wnba_play_by_play_{season}``, which the nightly season refresh copies into
+#: ``pbp/parquet/``.
+TREE_FLAG_SOURCES: dict[str, tuple[str, str]] = {"pbp": ("pbp", "wnba_play_by_play")}
+
+
+def _flag_path(
+    dataset: Dataset, built_dir: str | Path, season: int, base: str | Path | None
+) -> Path | None:
+    if dataset.key in TREE_FLAG_SOURCES:
+        if base is None:
+            return None
+        tree_dir, stem = TREE_FLAG_SOURCES[dataset.key]
+        return Path(base) / tree_dir / "parquet" / f"{stem}_{season}.parquet"
+    return Path(built_dir) / dataset.release_tag / f"{dataset.stem}_{season}.parquet"
+
+
+def stamp_from_built(
+    schedule: pl.DataFrame,
+    built_dir: str | Path,
+    season: int,
+    base: str | Path | None = None,
+) -> pl.DataFrame:
     """Restamp ``in_*`` from this run's built season artifacts (the exact truth).
 
     ``built_dir`` follows the build CLI's output contract:
-    ``{out}/{release_tag}/{stem}_{season}.parquet``. A dataset without a built
-    file this run keeps whatever flag the season file already carries.
+    ``{out}/{release_tag}/{stem}_{season}.parquet``. The datasets in
+    :data:`TREE_FLAG_SOURCES` read the committed tree under ``base`` instead (none
+    when ``base`` is None). A dataset without a file keeps whatever flag the
+    season file already carries.
     """
     out = schedule
     for dataset in GAME_LEVEL:
-        path = Path(built_dir) / dataset.release_tag / f"{dataset.stem}_{season}.parquet"
-        if not path.is_file():
+        path = _flag_path(dataset, built_dir, season, base)
+        if path is None or not path.is_file():
             continue
         built = pl.read_parquet(path, columns=["game_id"])
         gids = (

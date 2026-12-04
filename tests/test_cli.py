@@ -62,3 +62,30 @@ def test_boxscores_route_to_team_and_player_levels(monkeypatch) -> None:
         ds = next(d for d in DATASETS if d.key == key)
         cli.build_dataset("root", ds, 2024)
     assert seen == [False, True]
+
+
+def test_pbp_is_built_for_shots_but_never_written_or_published(monkeypatch, tmp_path) -> None:
+    """wnba_stats_pbp carries the v3 pipeline's wnba_play_by_play_{season}; the daily
+    build must not put a second play_by_play_{season} beside it (not under --out, so
+    neither uploaded nor synced into the tree), while shots still derive from it."""
+    monkeypatch.setattr(cli._build, "build_pbp", lambda root, season: pl.DataFrame({"x": [1]}))
+    monkeypatch.setattr(cli._build, "build_shots", lambda pbp: pl.DataFrame({"shot": [1]}))
+    written: list[str] = []
+    uploaded: list[str] = []
+
+    def fake_write(df, out_dir, stem, **kwargs):
+        written.append(f"{out_dir.name}/{stem}")
+        return {"parquet": out_dir / f"{stem}.parquet"}
+
+    monkeypatch.setattr(cli, "write_release_formats", fake_write)
+    monkeypatch.setattr(
+        cli, "upload_artifacts", lambda out_dir, tag, *a, **k: uploaded.append(tag) or "ok"
+    )
+
+    rc = cli.main(
+        ["--seasons", "2025", "--datasets", "pbp", "shots", "--out", str(tmp_path), "--dry-run"]
+    )
+
+    assert rc == 0
+    assert written == ["wnba_stats_shots/shots_2025"]
+    assert uploaded == ["wnba_stats_shots"]

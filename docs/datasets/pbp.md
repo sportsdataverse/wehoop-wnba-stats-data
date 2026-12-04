@@ -16,6 +16,10 @@ WNBA Stats Play-by-Play from wehoop data repository — `playbyplayv3` (game-lev
 
 `.github/workflows/daily_wnba_stats.yml` — nightly scrape + build + publish (draft additionally refreshes annually via `annual_wnba_stats_draft.yml`). Runs `scripts/daily_wnba_stats_python_processor.sh`; the stage-99 schedule master is restamped at the end of every run.
 
+## Caveats
+
+**The daily build does not write this frame.** It is built in memory only to derive `shots`. The play-by-play on `wnba_stats_pbp` is the v3 pipeline's `wnba_play_by_play_{season}` (`v3_backfill` + `v3_cutover`, run by the nightly season refresh), and that file is also what the schedule master's `in_pbp` follows. The file stem above and the column table below describe the in-memory frame, not the v3 file.
+
 ## Columns
 
 | col_name | type | description |

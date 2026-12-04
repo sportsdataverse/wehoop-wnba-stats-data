@@ -13,10 +13,12 @@ years derived from ``season_id`` ("22023" -> "2023"), never a span.
 
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 
 import polars as pl
 import pytest
+import wnba_stats_99_schedule_master_creation as stage_99
 from wnba_data_build.datasets import DATASETS
 from wnba_data_build.master import (
     GAME_LEVEL,
@@ -30,6 +32,9 @@ from wnba_data_build.master import (
 )
 
 GIDS = ["1022300001", "1022300002", "1042300101"]
+
+#: A game-level dataset the build CLI writes (pbp is built but not written).
+_BUILT = next(d for d in GAME_LEVEL if d.published)
 
 GAME_LEVEL_COLUMNS = (
     "game_id",
@@ -144,7 +149,7 @@ def test_master_schema_is_game_level_schema_plus_registry_flags():
 
 
 def test_stamp_from_built_reads_the_run_artifacts(tmp_path: Path):
-    dataset = GAME_LEVEL[0]  # pbp
+    dataset = _BUILT  # pbp is not a build artifact any more; see the in_pbp tests
     built = tmp_path / dataset.release_tag
     built.mkdir(parents=True)
     pl.DataFrame({"game_id": GIDS[:2]}).write_parquet(built / f"{dataset.stem}_2023.parquet")
@@ -152,13 +157,13 @@ def test_stamp_from_built_reads_the_run_artifacts(tmp_path: Path):
     stamped = game_level(stamp_from_built(_yearly("2023", GIDS), tmp_path, 2023))
     assert stamped[f"in_{dataset.key}"].to_list() == [True, True, False]
     # Datasets with no built file this run stay False, not absent.
-    for other in GAME_LEVEL[1:]:
+    for other in (d for d in GAME_LEVEL if d != dataset):
         assert stamped[f"in_{other.key}"].to_list() == [False, False, False]
 
 
 def test_stamp_from_built_restores_int_origin_ids(tmp_path: Path):
     """An Int64 built game_id must still match the Utf8 "1022300001"."""
-    dataset = GAME_LEVEL[0]
+    dataset = _BUILT
     built = tmp_path / dataset.release_tag
     built.mkdir(parents=True)
     pl.DataFrame({"game_id": [int(g) for g in GIDS[:1]]}).write_parquet(
@@ -166,6 +171,49 @@ def test_stamp_from_built_restores_int_origin_ids(tmp_path: Path):
     )
     stamped = game_level(stamp_from_built(_yearly("2023", GIDS), tmp_path, 2023))
     assert stamped[f"in_{dataset.key}"].to_list() == [True, False, False]
+
+
+_TREE = Path(__file__).resolve().parents[1] / "wnba_stats"
+#: The committed v3 pbp file (real, and in the CI sparse checkout).
+_V3_PBP_2025 = _TREE / "pbp" / "parquet" / "wnba_play_by_play_2025.parquet"
+
+
+def _v3_tree(tmp_path: Path) -> Path:
+    base = tmp_path / "tree"
+    (base / "pbp" / "parquet").mkdir(parents=True)
+    shutil.copy(_V3_PBP_2025, base / "pbp" / "parquet" / _V3_PBP_2025.name)
+    return base
+
+
+def test_stamp_from_built_reads_in_pbp_from_the_v3_tree_file(tmp_path: Path):
+    """in_pbp follows the published v3 wnba_play_by_play file, as the NBA twin does,
+    and a stray built play_by_play file (the legacy writer's) is ignored."""
+    stray = tmp_path / "out" / "wnba_stats_pbp"
+    stray.mkdir(parents=True)
+    pl.DataFrame({"game_id": ["1022599999"]}).write_parquet(stray / "play_by_play_2025.parquet")
+    schedule = pl.DataFrame({"game_id": ["1022500001", "1022500002", "1022599999"]})
+
+    stamped = stamp_from_built(schedule, tmp_path / "out", 2025, base=_v3_tree(tmp_path))
+    assert stamped["in_pbp"].to_list() == [True, True, False]
+
+
+def test_stamp_from_built_without_a_base_keeps_in_pbp(tmp_path: Path):
+    schedule = pl.DataFrame({"game_id": ["1022500001"], "in_pbp": [True]})
+    assert stamp_from_built(schedule, tmp_path, 2025)["in_pbp"].to_list() == [True]
+
+
+def test_stage_99_stamps_in_pbp_from_the_tree(tmp_path: Path):
+    """The in-loop stage-99 call passes its --base through to the in_pbp source."""
+    base = _v3_tree(tmp_path)
+    (base / "schedules" / "parquet").mkdir(parents=True)
+    target = base / "schedules" / "parquet" / "wnba_stats_schedule_2025.parquet"
+    pl.DataFrame({"game_id": ["1022500001", "1022599999"]}).write_parquet(target)
+
+    rc = stage_99.main(
+        ["--base", str(base), "--built-dir", str(tmp_path / "out"), "--season", "2025", "--stamp-only"]
+    )
+    assert rc == 0
+    assert pl.read_parquet(target)["in_pbp"].to_list() == [True, False]
 
 
 def test_stamp_from_raw_uses_the_dataset_source_endpoint():

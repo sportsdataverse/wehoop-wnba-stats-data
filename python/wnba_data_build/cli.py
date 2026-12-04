@@ -178,6 +178,13 @@ def main(argv: Optional[list[str]] = None) -> int:
             if df.is_empty():
                 print(f"skip {dataset.key} {season}: no rows")
                 continue
+            if not dataset.published:
+                # Nothing under --out, so no upload and no tree copy either.
+                print(
+                    f"built {dataset.key} {season}: {df.height} rows, not written "
+                    f"({dataset.release_tag} carries the v3 pipeline's files)"
+                )
+                continue
             paths = write_release_formats(
                 df,
                 out / dataset.release_tag,

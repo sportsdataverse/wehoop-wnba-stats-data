@@ -16,7 +16,9 @@ The ``in_*`` flag set is derived from the ``DATASETS`` registry
 files — the origin of every flag — by one of two sources:
 
 * ``--built-dir <out> --season <year>``: this run's built artifacts
-  (exact; used in-loop by ``daily_wnba_stats_python_processor.sh``).
+  (exact; used in-loop by ``daily_wnba_stats_python_processor.sh``), except
+  ``in_pbp``, read from the committed v3 ``pbp/parquet/wnba_play_by_play_{year}``
+  under ``--base`` (the build no longer writes a pbp file).
 * ``--raw-root <json base>``: raw-store presence of each dataset's source
   endpoint (faithful proxy — the reshaper is a pure function of the raw
   store; used for full-history backfills on a machine with the -raw sibling).
@@ -92,7 +94,9 @@ def main(argv: list[str] | None = None) -> int:
         if not target.is_file():
             print(f"::warning ::no season schedule at {target}; nothing to restamp")
         else:
-            stamped = stamp_from_built(pl.read_parquet(target), args.built_dir, args.season)
+            stamped = stamp_from_built(
+                pl.read_parquet(target), args.built_dir, args.season, base=base
+            )
             stamped.write_parquet(target)
             print(f"restamped {target.name} from {args.built_dir}")
     elif args.raw_root is not None:
