@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 import time
@@ -277,9 +278,17 @@ def _write_game_cache(
         ident = sdv_identity() if identity is None else identity
         ident_file.write_text(json.dumps(ident, sort_keys=True), encoding="utf-8")
     paths = _cache_paths(cache_root, season, pg.game_id, identity)
+    # Unlink every frame before the first write, so a rewrite that stops part-way
+    # (--rebuild, a crash) leaves at least one path missing and the next read is a
+    # miss, never a mix of old and new frames. Each frame is written to a temp name
+    # and moved into place, so no reader sees a half-written file.
+    for path in paths.values():
+        path.unlink(missing_ok=True)
     for name, path in paths.items():
         path.parent.mkdir(parents=True, exist_ok=True)
-        getattr(pg, name).write_parquet(path)
+        tmp = path.with_name(path.name + ".tmp")
+        getattr(pg, name).write_parquet(tmp)
+        os.replace(tmp, path)
 
 
 def build_season(
