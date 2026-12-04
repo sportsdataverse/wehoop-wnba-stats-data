@@ -18,8 +18,10 @@ year) and each of the two comparable families:
     ``score_away`` per game) against the staged schedule.
 
 Seasons with no legacy counterpart are validated against the raw store
-instead: staged games vs captured ``playbyplayv3/{Y}/*.json`` files, and a
-min-events-per-game floor. Exit is nonzero on any unexplained DIFF.
+instead: staged games vs captured ``playbyplayv3/{Y}/*.json`` files in the v3
+scope, and a min-events-per-game floor. The daily build no longer writes
+``play_by_play_{Y}`` (the release's pbp is the v3 file), so every season after
+2026 takes this path. Exit is nonzero on any unexplained DIFF.
 """
 
 from __future__ import annotations
@@ -292,7 +294,12 @@ def gate_pbp(
         ok = not missing and not extra and n_bad == 0 and min_events >= MIN_EVENTS_PER_GAME
         return _finding(season, "play_by_play", "OK" if ok else "DIFF", detail)
 
-    raw_ids = raw_ids or set()
+    # Raw captures outside the v3 scope (an All-Star or preseason game) are not
+    # uncompiled games, as legacy ones are not missing ones in the branch above.
+    # Since the daily build stopped writing play_by_play_{Y} (2026-12), every new
+    # season takes this branch.
+    captured = raw_ids or set()
+    raw_ids = core_ids(captured)
     uncompiled = sorted(raw_ids - staged_games)
     phantom = sorted(staged_games - raw_ids)
     detail = (
@@ -300,6 +307,8 @@ def gate_pbp(
         f"uncompiled={len(uncompiled)} phantom={len(phantom)} min_events={min_events} "
         f"scores_vs_sched={n_cmp} score_mismatch={n_bad}"
     )
+    if len(captured) > len(raw_ids):
+        detail += f" raw_out_of_scope={len(captured) - len(raw_ids)}"
     if uncompiled:
         detail += f" uncompiled_sample={uncompiled[:5]}"
     if phantom:

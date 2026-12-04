@@ -129,6 +129,16 @@ def test_gate_pbp_no_legacy_validates_against_raw_store() -> None:
     assert "uncompiled=1" in short["detail"]
 
 
+def test_gate_pbp_no_legacy_ignores_raw_captures_outside_the_v3_scope() -> None:
+    """With no legacy pbp (every season after 2026), an All-Star capture is not an
+    uncompiled game."""
+    staged = _pbp({"1022700001": (10, 90, 85)})
+    sched = _sched([("1022700001", 90, 85)])
+    f = vg.gate_pbp(2027, staged, sched, None, raw_ids={"1022700001", "1032700001"})
+    assert f["verdict"] == "NO_LEGACY_OK"
+    assert "uncompiled=0" in f["detail"] and "raw_out_of_scope=1" in f["detail"]
+
+
 def test_gate_missing_staged_is_fatal() -> None:
     assert vg.gate_schedule(2010, None, None, None)["verdict"] == "MISSING_STAGED"
     assert vg.gate_pbp(2010, None, None, None, None)["verdict"] == "MISSING_STAGED"
