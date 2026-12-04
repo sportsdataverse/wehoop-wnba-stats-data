@@ -122,12 +122,17 @@ def season_done(staging: Union[str, Path], season: int, key: str) -> bool:
 
     The season's build stamp must record that same
     :func:`~wnba_data_build.cache_guard.cache_key`: a season staged by another
-    sportsdataverse-py (or before stamps existed) is not done.
+    sportsdataverse-py (or before stamps existed) is not done. Nor is one whose
+    stamp records a failed game: a plain re-run retries it (the per-game cache
+    serves the games that built) instead of skipping the season and reporting the
+    same failure again.
     """
     if not all(p.exists() for p in season_paths(staging, season).values()):
         return False
     stamp = read_stamp(staging, season)
-    return stamp is not None and stamp.get("cache_key") == key
+    if stamp is None or stamp.get("cache_key") != key:
+        return False
+    return not int(stamp.get("games_failed") or 0)
 
 
 _SCHEDULE_SCHEMA: dict[str, type[pl.DataType]] = {

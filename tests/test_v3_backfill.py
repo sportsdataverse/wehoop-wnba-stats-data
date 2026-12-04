@@ -90,6 +90,22 @@ def test_season_done_checkpoint(tmp_path: Path) -> None:
     assert not vb.season_done(staging, 2010, "sdv-0.0.1-git-" + "b" * 40 + "-pv7")
 
 
+def test_a_season_with_failed_games_is_retried_without_rebuild(
+    tmp_path: Path, raw_root: Path
+) -> None:
+    """A stamp that records a failed game is no checkpoint: a plain re-run builds again."""
+    staging = tmp_path / "v3_staging"
+    staging.mkdir()
+    for p in vb.season_paths(staging, 2010).values():
+        p.touch()
+    stamp = {"season": 2010, "cache_key": cache_key(), "games_failed": 2}
+    vb.stamp_path(staging, 2010).write_text(json.dumps(stamp), encoding="utf-8")
+    assert not vb.season_done(staging, 2010, cache_key())
+    out = vb.build_season(raw_root, 2010, staging, tmp_path / "cache")
+    assert out["status"] == "built" and out["games_failed"] == 0
+    assert vb.season_done(staging, 2010, cache_key())
+
+
 def test_build_season_skips_when_done(tmp_path: Path, raw_root: Path) -> None:
     staging = tmp_path / "v3_staging"
     staging.mkdir()
@@ -229,6 +245,11 @@ def test_main_exits_nonzero_when_a_game_failed(
     argv += ["--cache-dir", str(tmp_path / "c")]
     assert vb.main(["-s", "2010", "-e", "2010", *argv]) == 0
     assert vb.main(["-s", "2010", "-e", "2011", *argv]) == 1
+    # An earlier season's failures count too, under a clean final season.
+    summaries[2010], summaries[2011] = {"games_failed": 3}, {"games_failed": 0}
+    assert vb.main(["-s", "2011", "-e", "2011", *argv]) == 0
+    assert vb.main(["-s", "2010", "-e", "2011", *argv]) == 1
+    summaries[2010] = {"games_failed": 0}
     # A skipped season carries its stamp's failures through: still nonzero.
     summaries[2011] = {"games_failed": 3, "status": "skipped"}
     assert vb.main(["-s", "2011", "-e", "2011", *argv]) == 1
