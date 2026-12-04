@@ -211,3 +211,24 @@ def test_main_passes_allow_unpinned_cache_through(
     assert _main_kwargs(tmp_path / "a", monkeypatch)["allow_unpinned"] is False
     flagged = _main_kwargs(tmp_path / "b", monkeypatch, "--allow-unpinned-cache")
     assert flagged["allow_unpinned"] is True
+
+
+def test_main_exits_nonzero_when_a_game_failed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A failed game is dropped from the staged parquets, so the run must not exit 0."""
+    summaries = {2010: {"games_failed": 0}, 2011: {"games_failed": 3}}
+
+    def fake_build_season(raw_root, season, staging, cache_root, **kw):  # noqa: ANN001, ANN202
+        return {"season": season, "status": "built", **summaries[season]}
+
+    monkeypatch.setattr(vb, "build_season", fake_build_season)
+    monkeypatch.setattr(vb, "_log_cache_identity", lambda *a, **k: None)
+    (tmp_path / "raw").mkdir()
+    argv = ["--raw-root", str(tmp_path / "raw"), "--staging", str(tmp_path / "s")]
+    argv += ["--cache-dir", str(tmp_path / "c")]
+    assert vb.main(["-s", "2010", "-e", "2010", *argv]) == 0
+    assert vb.main(["-s", "2010", "-e", "2011", *argv]) == 1
+    # A skipped season carries its stamp's failures through: still nonzero.
+    summaries[2011] = {"games_failed": 3, "status": "skipped"}
+    assert vb.main(["-s", "2011", "-e", "2011", *argv]) == 1

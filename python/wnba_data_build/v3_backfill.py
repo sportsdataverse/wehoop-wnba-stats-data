@@ -545,6 +545,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     )
     _log_cache_identity(cache_root, rebuild=args.rebuild, allow_unpinned=args.allow_unpinned_cache)
     failures = 0
+    failed_games = 0
     for season in range(args.start_season, args.end_season + 1):
         try:
             summary = build_season(
@@ -559,9 +560,14 @@ def main(argv: Optional[list[str]] = None) -> int:
             failures += 1
             _log(f"season {season} ERROR: {type(exc).__name__}: {exc}")
             continue
-        _log(f"season {season}: {summary}")
-    _log(f"done ({failures} season-level failures)")
-    return 1 if failures else 0
+        n_failed = int(summary.get("games_failed") or 0)
+        failed_games += n_failed
+        prefix = f"season {season} GAMES_FAILED={n_failed}" if n_failed else f"season {season}"
+        _log(f"{prefix}: {summary}")
+    # A game that failed to build is missing from the staged parquets: that is an
+    # exit-code-worthy result (as in the NBA twin), not a line buried in the log.
+    _log(f"done ({failures} season-level failures, {failed_games} game-level failures)")
+    return 1 if failures or failed_games else 0
 
 
 if __name__ == "__main__":
