@@ -236,20 +236,45 @@ def test_cutover_blocks_a_season_with_no_stamp(tmp_path: Path) -> None:
 def test_gate_build_fails_a_season_that_built_no_game() -> None:
     """0 games built passes every other check: the build finding must not read OK."""
     f = vg.gate_build(2010, _stamp(games_processed=0, games_indexed=0), key=K)
-    assert f["verdict"] == "DIFF"
-    assert "0 games built" in f["detail"] and "--allow-diff 2010:build" in f["detail"]
+    assert f["verdict"] == "DIFF" and f["family"] == "build_empty"
+    assert "0 games built" in f["detail"] and "--allow-diff 2010:build_empty" in f["detail"]
     no_count = _stamp()
     del no_count["games_processed"]
-    assert vg.gate_build(2010, no_count, key=K)["verdict"] == "DIFF"
+    old = vg.gate_build(2010, no_count, key=K)
+    assert old["verdict"] == "DIFF" and old["family"] == "build_empty"
+
+
+@pytest.mark.parametrize(
+    "over",
+    [
+        {"games_failed": 3, "games_processed": 0},  # failed games are never "empty"
+        {"games_processed": 0, "cache_key": "stale"},
+        {"games_processed": 0, "sdv_pinned": False},
+    ],
+)
+def test_build_empty_never_carries_a_failed_or_stale_season(over: dict[str, object]) -> None:
+    """A waiver for build_empty must not reach failed games or a stale/unpinned engine."""
+    f = vg.gate_build(2010, _stamp(**over), key=K)
+    assert f["verdict"] == "DIFF" and f["family"] == "build"
 
 
 def test_cutover_blocks_a_zero_game_season_unless_explained(tmp_path: Path) -> None:
     _stage(tmp_path, _stamp(cache_key=cache_key(), games_processed=0))
     ok, bad, _ = vc.check_gate([2010], tmp_path, tmp_path, tmp_path, set())
+    assert not ok and any(f["family"] == "build_empty" for f in bad)
+    # The old blanket key no longer explains it...
+    _, bad, _ = vc.check_gate([2010], tmp_path, tmp_path, tmp_path, {"2010:build"})
+    assert any(f["family"] == "build_empty" for f in bad)
+    # ...only the narrow one does.
+    _, bad, allowed = vc.check_gate([2010], tmp_path, tmp_path, tmp_path, {"2010:build_empty"})
+    assert not any(str(f["family"]).startswith("build") for f in bad)
+    assert any(f["family"] == "build_empty" for f in allowed)
+
+
+def test_build_empty_waiver_does_not_carry_failed_games(tmp_path: Path) -> None:
+    _stage(tmp_path, _stamp(cache_key=cache_key(), games_failed=4, games_processed=0))
+    ok, bad, _ = vc.check_gate([2010], tmp_path, tmp_path, tmp_path, {"2010:build_empty"})
     assert not ok and any(f["family"] == "build" for f in bad)
-    _, bad, allowed = vc.check_gate([2010], tmp_path, tmp_path, tmp_path, {"2010:build"})
-    assert not any(f["family"] == "build" for f in bad)
-    assert any(f["family"] == "build" for f in allowed)
 
 
 def test_gate_build_fails_a_season_with_failed_games() -> None:
