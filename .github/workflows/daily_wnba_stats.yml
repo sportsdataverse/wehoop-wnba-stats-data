@@ -39,8 +39,9 @@ on:
   # Dispatched by wehoop-wnba-stats-raw's trigger workflow whenever the droplet's
   # 09:00 ET refresh pushes new raw (wnba_stats/json/**). It replaced a 14:00 UTC
   # cron (2026-09-30) that GitHub started 4-6 h late (17:36-20:22 UTC), so the
-  # 10:00 ET nightly v3 refresh -- whose gate diffs against the tree this job
-  # commits -- and the 11:00 ET sdv-db ingest read the previous day's compile.
+  # 10:00 ET nightly v3 refresh -- whose gate diffs the staged schedule against
+  # the season schedule this job commits -- and the 11:00 ET sdv-db ingest read
+  # the previous day's compile.
   # The cron also stopped on Oct 20; this follows the raw cron, which runs all
   # of May-October, so a late Finals is covered.
   repository_dispatch:
