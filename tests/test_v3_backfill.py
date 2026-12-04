@@ -8,6 +8,7 @@ from pathlib import Path
 import polars as pl
 import pytest
 from wnba_data_build import v3_backfill as vb
+from wnba_data_build.cache_guard import cache_key
 
 
 def _write_gamelog(raw_root: Path, season: int, variant: str, rows: list[list]) -> None:
@@ -87,6 +88,9 @@ def test_build_season_skips_when_done(tmp_path: Path, raw_root: Path) -> None:
     staging.mkdir()
     for p in vb.season_paths(staging, 2010).values():
         p.touch()
+    vb.stamp_path(staging, 2010).write_text(
+        json.dumps({"season": 2010, "cache_key": cache_key()}), encoding="utf-8"
+    )
     out = vb.build_season(raw_root, 2010, staging, tmp_path / "cache")
     assert out == {"season": 2010, "status": "skipped"}
 
