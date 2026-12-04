@@ -30,13 +30,11 @@ set -uo pipefail
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_DIR" || exit 1
 
-# One run at a time: two nightlies, or a nightly and a manual run, would race on
-# v3_staging (parquets, build stamp), the cutover receipts and the release assets.
-# Non-blocking, so an overlapping run skips instead of queueing.
-if command -v flock >/dev/null; then
-  exec 9>"${TMPDIR:-/tmp}/wnba_season_refresh.lock"
-  flock -n 9 || { echo "another season-refresh run holds the lock; skipping"; echo "EXIT=0"; exit 0; }
-fi
+# One run at a time (scripts/_season_refresh_lib.sh). A held lock = WARN with its age +
+# EXIT=1, so a hung run is noticed, not skipped silently.
+# shellcheck source=scripts/_season_refresh_lib.sh
+source "${REPO_DIR}/scripts/_season_refresh_lib.sh"
+sdv_season_lock "${REPO_DIR}"
 
 # Pull before the venv sync below, so a merged pin bump is installed before its code runs.
 git pull -q --ff-only || echo "WARN: git pull failed -- gating against the checked-out legacy tree"
@@ -95,18 +93,9 @@ git config --local user.name "Github Action" >/dev/null 2>&1 || true
 # already equal the release asset names (wnba_{family}_{season}.parquet).
 declare -A V3_KEY=([schedule]=schedules [play_by_play]=pbp [possessions]=possessions [lineups]=game_lineups)
 TREE_PATHS=()
-# Copy one built parquet into the tree dir -- never in a dry run, which publishes
-# nothing and so must not move the tracked tree either.
-# The cutover skips a family whose staged parquet has no rows, so copy only one
-# with rows: a 0-row file is not -s empty and would put a season in the tree that
-# the release does not carry.
-tree_copy() {
-  [ -n "${EXECUTE}" ] && [ -s "$1" ] || return 0
-  "$PY" -c 'import sys, polars as pl; sys.exit(pl.scan_parquet(sys.argv[1]).select(pl.len()).collect().item() == 0)' "$1" \
-    || { echo "tree: $1 has no rows -- not copied"; return 0; }
-  mkdir -p "$2" && cp -f "$1" "$2/" && TREE_PATHS+=("$2")
-}
-
+# tree_copy (scripts/_season_refresh_lib.sh): copies only a parquet with rows; a 0-row
+# file would put a season in the tree that the release does not carry, and an
+# unreadable one sets rc=1 rather than reading as "no rows".
 rc=0
 # Before the opener (the cron starts May 1) there is nothing to build; say so and
 # move on rather than tripping the cutover's nothing-to-publish exit 1 daily.
@@ -124,18 +113,19 @@ elif "$PY" -m wnba_data_build.v3_backfill -s "$SEASON" -e "$SEASON" \
      --raw-root "$RAW_ROOT" --cache-dir "$CACHE_DIR" --rebuild; then
   # --no-readme: each tag's README states the full published season range; a
   # one-season run would rewrite it as "${SEASON}-${SEASON}".
-  if "$PY" -m wnba_data_build.v3_cutover -s "$SEASON" -e "$SEASON" \
+  "$PY" -m wnba_data_build.v3_cutover -s "$SEASON" -e "$SEASON" \
        --raw-root "$RAW_ROOT" --no-readme \
        --manifest "${REPO_DIR}/build_out/v3_cutover_manifest_nightly.md" \
-       ${EXECUTE}; then
-    # Owner rule: the tree carries every compiled dataset's parquet (release
-    # carries all three formats). Only after a publish, so the tree never shows
-    # a season the release does not.
+       ${EXECUTE}
+  crc=$?
+  # Owner rule: the tree carries every compiled dataset's parquet (release carries
+  # all three formats). Only after a publish, so the tree never shows a season the
+  # release does not. cutover_published: exit 4 (manifest drift) still published, so
+  # the tree copy runs, and the run still ends rc=1.
+  if cutover_published "${crc}"; then
     for fam in "${!V3_KEY[@]}"; do
       tree_copy "v3_staging/wnba_${fam}_${SEASON}.parquet" "wnba_stats/${V3_KEY[$fam]}/parquet"
     done
-  else
-    rc=1
   fi
 else
   rc=1

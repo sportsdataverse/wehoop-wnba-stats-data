@@ -900,6 +900,12 @@ def _parse_tag_overrides(pairs: list[str], targets: dict[str, Target]) -> dict[s
     return out
 
 
+# Exit code of main() when every asset uploaded and verified but a season manifest is
+# stale. Its own code (not 1) so the nightly can tell "published, manifest owed" from
+# a failed upload and still copy the published parquets into the tree.
+EXIT_MANIFEST_DRIFT = 4
+
+
 def manifest_drift(tags: "list[str]", repo: str, *, runner: Optional[Runner] = None) -> int:
     """Exit code for the season manifests of *tags* that this repo maintains.
 
@@ -921,7 +927,7 @@ def manifest_drift(tags: "list[str]", repo: str, *, runner: Optional[Runner] = N
         "assets uploaded, but the season manifest is stale. Refresh it with: "
         f"python -m wnba_data_build.manifest build --tags {' '.join(kept)} --publish"
     )
-    return 1
+    return EXIT_MANIFEST_DRIFT
 
 
 def main(argv: Optional[list[str]] = None) -> int:

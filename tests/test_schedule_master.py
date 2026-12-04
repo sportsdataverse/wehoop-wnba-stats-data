@@ -214,7 +214,15 @@ def test_stage_99_stamps_in_pbp_from_the_tree(tmp_path: Path):
     pl.DataFrame({"game_id": ["1022500001", "1022599999"]}).write_parquet(target)
 
     rc = stage_99.main(
-        ["--base", str(base), "--built-dir", str(tmp_path / "out"), "--season", "2025", "--stamp-only"]
+        [
+            "--base",
+            str(base),
+            "--built-dir",
+            str(tmp_path / "out"),
+            "--season",
+            "2025",
+            "--stamp-only",
+        ]
     )
     assert rc == 0
     assert pl.read_parquet(target)["in_pbp"].to_list() == [True, False]
@@ -243,7 +251,9 @@ def test_stamp_from_built_clears_in_pbp_when_the_tree_has_no_file(tmp_path: Path
     schedule = pl.DataFrame({"game_id": ["1022700001"], "in_pbp": [True]})
     base = tmp_path / "tree"
     base.mkdir()
-    assert stamp_from_built(schedule, tmp_path / "out", 2027, base=base)["in_pbp"].to_list() == [False]
+    assert stamp_from_built(schedule, tmp_path / "out", 2027, base=base)["in_pbp"].to_list() == [
+        False
+    ]
 
 
 def _season_file(base: Path, season: int, gids: list[str], in_pbp: list[bool]) -> Path:
@@ -256,20 +266,24 @@ def _season_file(base: Path, season: int, gids: list[str], in_pbp: list[bool]) -
     return path
 
 
-def test_stage_99_union_restamps_in_pbp_from_the_tree(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+def test_stage_99_union_restamps_in_pbp_from_the_tree(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
     """The no-argument run repairs in_pbp for every season, so a game the tree file
     gained after its season's daily restamp (the season's last game) is not left
     false for good; a season file whose flags already agree is not rewritten."""
     base = _v3_tree(tmp_path)
     stale = _season_file(base, 2025, ["1022500001", "1022599999"], [False, True])
     current = _season_file(base, 2024, ["1022400001"], [False])  # no 2024 tree file
-    before = current.stat().st_mtime_ns
+    before = current.read_bytes()
     built: list = []
     monkeypatch.setattr(stage_99, "build_master", lambda frames: built.append(frames) or _raise())
     with pytest.raises(_Stop):
         stage_99.main(["--base", str(base)])
     assert pl.read_parquet(stale)["in_pbp"].to_list() == [True, False]
-    assert current.stat().st_mtime_ns == before
+    assert (
+        current.read_bytes() == before
+    )  # not rewritten: same bytes (a no-op rewrite could keep the mtime)
     # the master is built from the restamped files
     assert [f["in_pbp"].to_list() for f in built[0]] == [[False], [True, False]]
 

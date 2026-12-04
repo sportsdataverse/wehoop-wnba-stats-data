@@ -879,7 +879,7 @@ def test_manifest_drift_checks_only_repo_maintained_manifests(monkeypatch, _mani
     monkeypatch.setattr(
         vc, "check_tags", lambda tags, repo, **kw: [f"{tags[0]}: published but unlisted: [2027]"]
     )
-    assert vc.manifest_drift(tags, "repo") == 1
+    assert vc.manifest_drift(tags, "repo") == 4  # not 1: the nightly keys on this literal
 
 
 @pytest.mark.parametrize("readme", [["--no-readme"], []], ids=["no-readme", "readme"])
@@ -904,7 +904,8 @@ def test_execute_fails_when_a_published_season_is_not_in_the_manifest(
     argv = ["-s", "2027", "-e", "2027", "--repo-root", str(tmp_path), "--staging", str(staging)]
     argv += ["--families", "play_by_play,possessions,lineups", *readme, "--execute"]
 
-    assert vc.main(argv) == 1
+    # Exit 4, distinct from the upload-failure 1: the nightly still copies the tree on it.
+    assert vc.main(argv) == 4
     assert gh.uploads(), "the assets are uploaded first; the drift is reported after"
     assert seen == [["wnba_stats_pbp"]]
 
