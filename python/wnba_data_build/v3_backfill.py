@@ -122,12 +122,17 @@ def season_done(staging: Union[str, Path], season: int, key: str) -> bool:
 
     The season's build stamp must record that same
     :func:`~wnba_data_build.cache_guard.cache_key`: a season staged by another
-    sportsdataverse-py (or before stamps existed) is not done.
+    sportsdataverse-py (or before stamps existed) is not done. Nor is one whose
+    stamp records a failed game: a plain re-run retries it (the per-game cache
+    serves the games that built) instead of skipping the season and reporting the
+    same failure again.
     """
     if not all(p.exists() for p in season_paths(staging, season).values()):
         return False
     stamp = read_stamp(staging, season)
-    return stamp is not None and stamp.get("cache_key") == key
+    if stamp is None or stamp.get("cache_key") != key:
+        return False
+    return not int(stamp.get("games_failed") or 0)
 
 
 _SCHEDULE_SCHEMA: dict[str, type[pl.DataType]] = {
@@ -545,6 +550,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     )
     _log_cache_identity(cache_root, rebuild=args.rebuild, allow_unpinned=args.allow_unpinned_cache)
     failures = 0
+    failed_games = 0
     for season in range(args.start_season, args.end_season + 1):
         try:
             summary = build_season(
@@ -559,9 +565,14 @@ def main(argv: Optional[list[str]] = None) -> int:
             failures += 1
             _log(f"season {season} ERROR: {type(exc).__name__}: {exc}")
             continue
-        _log(f"season {season}: {summary}")
-    _log(f"done ({failures} season-level failures)")
-    return 1 if failures else 0
+        n_failed = int(summary.get("games_failed") or 0)
+        failed_games += n_failed
+        prefix = f"season {season} GAMES_FAILED={n_failed}" if n_failed else f"season {season}"
+        _log(f"{prefix}: {summary}")
+    # A game that failed to build is missing from the staged parquets: that is an
+    # exit-code-worthy result (as in the NBA twin), not a line buried in the log.
+    _log(f"done ({failures} season-level failures, {failed_games} game-level failures)")
+    return 1 if failures or failed_games else 0
 
 
 if __name__ == "__main__":

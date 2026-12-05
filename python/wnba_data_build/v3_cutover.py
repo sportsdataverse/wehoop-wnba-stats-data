@@ -77,6 +77,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
+from .manifest import ALL_TAGS, check_tags
 from .publish import Runner, _gh_runner
 from .v3_formats import FORMATS, derive_formats
 
@@ -899,6 +900,36 @@ def _parse_tag_overrides(pairs: list[str], targets: dict[str, Target]) -> dict[s
     return out
 
 
+# Exit code of main() when every asset uploaded and verified but a season manifest is
+# stale. Its own code (not 1) so the nightly can tell "published, manifest owed" from
+# a failed upload and still copy the published parquets into the tree.
+EXIT_MANIFEST_DRIFT = 4
+
+
+def manifest_drift(tags: "list[str]", repo: str, *, runner: Optional[Runner] = None) -> int:
+    """Exit code for the season manifests of *tags* that this repo maintains.
+
+    wehoop's ``load_wnba_stats_*_manifest()`` finds a season only through
+    ``<tag>_in_data_repo.csv``. The daily build checks that manifest for every tag
+    it publishes, but ``wnba_stats_pbp`` no longer goes through it (the ``pbp``
+    dataset is ``published=False``), so the cutover, which now publishes that tag's
+    seasons, must say when one is unlisted. Detect only, as the daily does: the
+    refresh stays a deliberate ``manifest build --publish``. Tags with no
+    repo-maintained manifest (possessions, game_lineups) are not checked.
+    """
+    kept = [t for t in tags if t in ALL_TAGS]
+    problems = check_tags(kept, repo, runner=runner or _gh_runner)
+    for msg in problems:
+        _log(f"MANIFEST DRIFT: {msg}")
+    if not problems:
+        return 0
+    _log(
+        "assets uploaded, but the season manifest is stale. Refresh it with: "
+        f"python -m wnba_data_build.manifest build --tags {' '.join(kept)} --publish"
+    )
+    return EXIT_MANIFEST_DRIFT
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     """CLI: ``python -m wnba_data_build.v3_cutover -s 1997 -e 2026`` (dry run)."""
     ap = argparse.ArgumentParser(
@@ -1042,9 +1073,11 @@ def main(argv: Optional[list[str]] = None) -> int:
     # DIFF is explainable, not only after it is resolved.
     _log(f"deriving release formats ({', '.join(formats)}) + hashing -- rds is verified on write")
     staged = stage_rows(staging, seasons, targets, formats=formats, force_derive=args.force_derive)
-    # A 0-row family is never a publishable season: it is a season with nothing
-    # captured yet (a nightly run before the opener) or a failed build, and the
-    # raw-store gate passes it trivially (0 staged == 0 captured).
+    # A 0-row family is never a publishable season: a season whose captures built
+    # no game, or a family a partial build left empty. (The nightly never gets
+    # here for an uncaptured season: it skips the backfill and cutover.) The
+    # raw-store pbp check passes an empty season (0 staged == 0 captured); the
+    # gate's build_empty finding does not.
     empty = sorted({(r["season"], r["family"]) for r in staged if r["rows"] == 0})
     if empty:
         _log(f"skipping {len(empty)} empty staged family-season(s), never published: {empty}")
@@ -1133,24 +1166,25 @@ def main(argv: Optional[list[str]] = None) -> int:
             _log("Stopped. Fix, then re-run -- verified assets are skipped via the receipt file.")
             return 1
     _log(f"done: {len(todo)} asset(s) uploaded + verified")
+    touched = sorted({r["tag"] for r in manifest})
 
     if args.no_readme:
         _log(f"--no-readme: leaving each tag's {README_ASSET} as published")
-        return 0
+        return manifest_drift(touched, args.release_repo)
 
     # Last, so a failed data upload never leaves a note promising assets that are
     # not there. Every touched tag gets one, not only the colliding ones: the
     # END-year convention needs stating wherever it now appears.
     _log(f"uploading the {README_ASSET} migration note to each touched tag")
     upload_readmes(
-        sorted({r["tag"] for r in manifest}),
+        touched,
         targets,
         seasons,
         args.release_repo,
         staging,
         execute=True,
     )
-    return 0
+    return manifest_drift(touched, args.release_repo)
 
 
 if __name__ == "__main__":

@@ -17,9 +17,18 @@ year) and each of the two comparable families:
     final-score reconciliation of the staged pbp (max ``score_home`` /
     ``score_away`` per game) against the staged schedule.
 
+``build`` and ``build_empty``
+    The backfill's build stamp: any failed game, or a season staged by an
+    unlocked, unpinned or other sdv-py, is a ``build`` ``DIFF``. A season that
+    built no game is its own family, ``build_empty``, so that
+    ``--allow-diff SEASON:build_empty`` explains only that case and never a
+    failed game or a stale engine.
+
 Seasons with no legacy counterpart are validated against the raw store
-instead: staged games vs captured ``playbyplayv3/{Y}/*.json`` files, and a
-min-events-per-game floor. Exit is nonzero on any unexplained DIFF.
+instead: staged games vs captured ``playbyplayv3/{Y}/*.json`` files in the v3
+scope, and a min-events-per-game floor. The daily build no longer writes
+``play_by_play_{Y}`` (the release's pbp is the v3 file), so every season after
+2026 takes this path. Exit is nonzero on any unexplained DIFF.
 """
 
 from __future__ import annotations
@@ -157,6 +166,9 @@ def gate_build(
     cutover, which runs this gate, so a season the current engine did not build is
     never published beside seasons it did. A season where any game failed to build
     is ``DIFF`` too, as in the NBA gate: the parquets cannot show a game that raised.
+    A season that built no game at all, with every other check passed, is reported
+    under its own family, ``build_empty`` (``DIFF``), so the allowlist key
+    ``SEASON:build_empty`` waives only that case.
     Matching the installed engine is not enough when that engine is stale:
     *unlocked* (from :func:`~wnba_data_build.cache_guard.lock_problem`) makes every
     season ``DIFF`` unless the installed sdv-py is the git commit ``uv.lock`` pins.
@@ -168,7 +180,8 @@ def gate_build(
         unlocked: Why the installed sdv-py is not the locked one, or ``None``.
 
     Returns:
-        A finding whose verdict is ``OK`` / ``DIFF`` / ``MISSING_STAMP``.
+        A ``build`` finding whose verdict is ``OK`` / ``DIFF`` / ``MISSING_STAMP``,
+        or a ``build_empty`` ``DIFF``.
     """
     if stamp is None:
         return _finding(
@@ -200,6 +213,18 @@ def gate_build(
         )
         return _finding(season, "build", "DIFF", detail)
     failed = int(stamp.get("games_failed") or 0)
+    if not failed and int(stamp.get("games_processed") or 0) == 0:
+        # A season that built no game can read green everywhere else: with no legacy
+        # file, the schedule and pbp checks compare against raw captures, which pass
+        # when nothing in scope was captured, and the cutover drops empty families
+        # before publishing. Only an explained --allow-diff SEASON:build_empty passes
+        # it; every other build check passed to reach here, so that key waives nothing
+        # else.
+        detail = (
+            f"0 games built -- check the raw store for this season, or explain it with "
+            f"--allow-diff {season}:build_empty; {detail}"
+        )
+        return _finding(season, "build_empty", "DIFF", detail)
     return _finding(season, "build", "DIFF" if failed else "OK", detail)
 
 
@@ -282,7 +307,12 @@ def gate_pbp(
         ok = not missing and not extra and n_bad == 0 and min_events >= MIN_EVENTS_PER_GAME
         return _finding(season, "play_by_play", "OK" if ok else "DIFF", detail)
 
-    raw_ids = raw_ids or set()
+    # Raw captures outside the v3 scope (an All-Star or preseason game) are not
+    # uncompiled games, as legacy ones are not missing ones in the branch above.
+    # Since the daily build stopped writing play_by_play_{Y} (2026-12), every new
+    # season takes this branch.
+    captured = raw_ids or set()
+    raw_ids = core_ids(captured)
     uncompiled = sorted(raw_ids - staged_games)
     phantom = sorted(staged_games - raw_ids)
     detail = (
@@ -290,6 +320,8 @@ def gate_pbp(
         f"uncompiled={len(uncompiled)} phantom={len(phantom)} min_events={min_events} "
         f"scores_vs_sched={n_cmp} score_mismatch={n_bad}"
     )
+    if len(captured) > len(raw_ids):
+        detail += f" raw_out_of_scope={len(captured) - len(raw_ids)}"
     if uncompiled:
         detail += f" uncompiled_sample={uncompiled[:5]}"
     if phantom:

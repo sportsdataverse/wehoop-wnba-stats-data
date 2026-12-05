@@ -15,17 +15,26 @@
 # raw checkout.
 #
 # Cron (droplet, ET): 0 10 * 5-10 *
-# Ordering matters: the cutover's section-9.3 gate diffs the staged v3 season
-# against the LEGACY tree the daily compile commits here, so this must run after
-# the 09:00 stats-raw refresh AND the compile that refresh dispatches -- hence
-# the pull first. A gate failure refuses the v3 publish and exits 1 (alerted);
-# leaguedash still runs.
+# Ordering matters: the cutover's section-9.3 gate diffs the staged schedule
+# against the season schedule file the daily compile commits here (pbp is checked
+# against the raw store: the daily no longer writes a play_by_play_{Y} file), so
+# this must run after the 09:00 stats-raw refresh AND the compile that refresh
+# dispatches -- hence the pull first. A failed game stops the run before the
+# cutover (the backfill exits 1), and a gate failure refuses the v3 publish; both
+# exit 1 (alerted), and leaguedash still runs. The daily's stage 99 then sets
+# in_pbp from the v3 file this run commits, on its next run.
 #
 #   bash scripts/nightly_wnba_season_refresh.sh            # current season
 #   bash scripts/nightly_wnba_season_refresh.sh 2026 -n    # build + gate + plan, upload nothing
 set -uo pipefail
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_DIR" || exit 1
+
+# One run at a time (scripts/_season_refresh_lib.sh). A held lock = WARN with its age +
+# EXIT=1, so a hung run is noticed, not skipped silently.
+# shellcheck source=scripts/_season_refresh_lib.sh
+source "${REPO_DIR}/scripts/_season_refresh_lib.sh"
+sdv_season_lock "${REPO_DIR}"
 
 # Pull before the venv sync below, so a merged pin bump is installed before its code runs.
 git pull -q --ff-only || echo "WARN: git pull failed -- gating against the checked-out legacy tree"
@@ -84,35 +93,39 @@ git config --local user.name "Github Action" >/dev/null 2>&1 || true
 # already equal the release asset names (wnba_{family}_{season}.parquet).
 declare -A V3_KEY=([schedule]=schedules [play_by_play]=pbp [possessions]=possessions [lineups]=game_lineups)
 TREE_PATHS=()
-# Copy one built parquet into the tree dir -- never in a dry run, which publishes
-# nothing and so must not move the tracked tree either.
-tree_copy() {
-  [ -n "${EXECUTE}" ] && [ -s "$1" ] || return 0
-  mkdir -p "$2" && cp -f "$1" "$2/" && TREE_PATHS+=("$2")
-}
-
+# tree_copy (scripts/_season_refresh_lib.sh): copies only a parquet with rows; a 0-row
+# file would put a season in the tree that the release does not carry, and an
+# unreadable one sets rc=1 rather than reading as "no rows".
 rc=0
 # Before the opener (the cron starts May 1) there is nothing to build; say so and
 # move on rather than tripping the cutover's nothing-to-publish exit 1 daily.
-captured=$(find "${RAW_ROOT}/playbyplayv3/${SEASON}" -name '*.json' 2>/dev/null | wc -l)
-if [ "${captured}" -eq 0 ]; then
+# Counted in the v3 scope only (game types 2 and 4, as the gate counts): a
+# preseason capture alone is still nothing to publish.
+PBP_ROOT="${RAW_ROOT}/playbyplayv3"
+captured=$(find "${PBP_ROOT}/${SEASON}" -name '10[24]*.json' 2>/dev/null | wc -l)
+if [ ! -d "${PBP_ROOT}" ]; then
+  # A missing or unmounted raw checkout is not "nothing captured yet".
+  echo "FATAL v3: ${PBP_ROOT} does not exist -- is the raw store at ${RAW_ROOT}?"
+  rc=1
+elif [ "${captured}" -eq 0 ]; then
   echo "v3: no playbyplayv3 captured for ${SEASON} under ${RAW_ROOT} -- nothing to publish (not an error)"
 elif "$PY" -m wnba_data_build.v3_backfill -s "$SEASON" -e "$SEASON" \
      --raw-root "$RAW_ROOT" --cache-dir "$CACHE_DIR" --rebuild; then
   # --no-readme: each tag's README states the full published season range; a
   # one-season run would rewrite it as "${SEASON}-${SEASON}".
-  if "$PY" -m wnba_data_build.v3_cutover -s "$SEASON" -e "$SEASON" \
+  "$PY" -m wnba_data_build.v3_cutover -s "$SEASON" -e "$SEASON" \
        --raw-root "$RAW_ROOT" --no-readme \
        --manifest "${REPO_DIR}/build_out/v3_cutover_manifest_nightly.md" \
-       ${EXECUTE}; then
-    # Owner rule: the tree carries every compiled dataset's parquet (release
-    # carries all three formats). Only after a publish, so the tree never shows
-    # a season the release does not.
+       ${EXECUTE}
+  crc=$?
+  # Owner rule: the tree carries every compiled dataset's parquet (release carries
+  # all three formats). Only after a publish, so the tree never shows a season the
+  # release does not. cutover_published: exit 4 (manifest drift) still published, so
+  # the tree copy runs, and the run still ends rc=1.
+  if cutover_published "${crc}"; then
     for fam in "${!V3_KEY[@]}"; do
       tree_copy "v3_staging/wnba_${fam}_${SEASON}.parquet" "wnba_stats/${V3_KEY[$fam]}/parquet"
     done
-  else
-    rc=1
   fi
 else
   rc=1

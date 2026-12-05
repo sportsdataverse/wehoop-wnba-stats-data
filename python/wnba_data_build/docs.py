@@ -137,6 +137,14 @@ CAVEATS: dict[str, str] = {
         "than new; splitting the team rows into their own dataset would be a "
         "breaking change and is tracked as a follow-up, not done here."
     ),
+    "pbp": (
+        "**The daily build does not write this frame.** It is built in memory only "
+        "to derive `shots`. The play-by-play on `wnba_stats_pbp` is the v3 "
+        "pipeline's `wnba_play_by_play_{season}` (`v3_backfill` + `v3_cutover`, "
+        "run by the nightly season refresh), and that file is also what the "
+        "schedule master's `in_pbp` follows. The file stem above and the column "
+        "table below describe the in-memory frame, not the v3 file."
+    ),
     "rosters": _TEAM_PARTITIONED_SEASON_TYPE,
     "coaches": _TEAM_PARTITIONED_SEASON_TYPE,
     "officials": (

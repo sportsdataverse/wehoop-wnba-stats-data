@@ -38,6 +38,9 @@ class Dataset(NamedTuple):
     #: the builder rather than published as a well-formed frame holding a
     #: fraction of a season -- see ``officials``.
     first_season: int | None = None
+    #: False = built in memory for the datasets derived from it, but never written,
+    #: uploaded or copied into the tree -- another pipeline owns its release files.
+    published: bool = True
 
 
 _R = "from wehoop data repository"
@@ -124,6 +127,11 @@ DATASETS: tuple[Dataset, ...] = (
         "wnba_stats_pbp",
         f"WNBA Stats Play-by-Play {_R}",
         level="game",
+        # The published pbp on wnba_stats_pbp is the v3 pipeline's
+        # wnba_play_by_play_{season} (v3_backfill + v3_cutover). This frame only
+        # feeds shots; writing it put a second, legacy-shaped play_by_play_{season}
+        # beside the v3 file on the same tag and in the tree.
+        published=False,
     ),
     Dataset(
         "game_rosters",
