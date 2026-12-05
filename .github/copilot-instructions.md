@@ -73,7 +73,8 @@ dry-run equivalent, and the right default while iterating.
 `scripts/run_v3_cutover.sh` (`python -m wnba_data_build.v3_cutover`) publishes the
 staged `v3_staging/` parquets onto the production release tags. It re-runs the
 §9.3 gate and hard-aborts on any unexplained `DIFF` (explained cases are
-allowlisted one at a time with `--allow-diff SEASON:FAMILY` and echoed into the
+allowlisted one at a time with `--allow-diff SEASON:FAMILY`, the families being
+`schedule`, `play_by_play`, `build` and `build_empty`, and echoed into the
 manifest — there is no blanket ignore switch). It writes a REPLACE MANIFEST
 naming every asset it would overwrite, with the current remote size and
 updated-at, before touching anything. Uploads are per-file with a post-upload

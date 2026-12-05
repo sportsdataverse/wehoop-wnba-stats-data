@@ -99,3 +99,4 @@ build_out*/
 # artifact of record.
 out/
 .cutover_receipts.json
+.season_refresh.lock*

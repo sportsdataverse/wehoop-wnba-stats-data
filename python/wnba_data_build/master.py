@@ -69,29 +69,88 @@ def _ensure_flags(schedule: pl.DataFrame) -> pl.DataFrame:
     return out.with_columns([pl.col(c).cast(pl.Boolean) for c in flag_columns()])
 
 
-def stamp_from_built(schedule: pl.DataFrame, built_dir: str | Path, season: int) -> pl.DataFrame:
-    """Restamp ``in_*`` from this run's built season artifacts (the exact truth).
+#: Flags read from a committed tree file rather than this run's build output:
+#: ``key -> (tree dir, file stem)`` under ``base``, as in the NBA twin's
+#: ``FLAG_SOURCES``. ``pbp`` is not written by the build CLI
+#: (``published=False``); its published file is the v3 pipeline's
+#: ``wnba_play_by_play_{season}``, which the nightly season refresh copies into
+#: ``pbp/parquet/``.
+TREE_FLAG_SOURCES: dict[str, tuple[str, str]] = {"pbp": ("pbp", "wnba_play_by_play")}
 
-    ``built_dir`` follows the build CLI's output contract:
-    ``{out}/{release_tag}/{stem}_{season}.parquet``. A dataset without a built
-    file this run keeps whatever flag the season file already carries.
+
+def _flag_path(
+    dataset: Dataset, built_dir: str | Path, season: int, base: str | Path | None
+) -> Path | None:
+    if dataset.key in TREE_FLAG_SOURCES:
+        if base is None:
+            return None
+        tree_dir, stem = TREE_FLAG_SOURCES[dataset.key]
+        return Path(base) / tree_dir / "parquet" / f"{stem}_{season}.parquet"
+    return Path(built_dir) / dataset.release_tag / f"{dataset.stem}_{season}.parquet"
+
+
+def _file_game_ids(path: Path) -> list[str]:
+    built = pl.read_parquet(path, columns=["game_id"])
+    return (
+        built.select(_utf8_game_id(pl.col("game_id"), built.schema["game_id"]))["game_id"]
+        .unique()
+        .to_list()
+    )
+
+
+def stamp_tree_flags(schedule: pl.DataFrame, season: int, base: str | Path) -> pl.DataFrame:
+    """Restamp the :data:`TREE_FLAG_SOURCES` flags (``in_pbp``) from the committed tree.
+
+    A game's flag is true only when it is in the season's published tree file
+    (``{base}/pbp/parquet/wnba_play_by_play_{season}.parquet``), and false for every
+    game when there is no such file: the flag says what the release carries, not
+    what was captured or compiled. Idempotent, so any later run repairs a flag a
+    run before the tree file landed left false.
     """
     out = schedule
     for dataset in GAME_LEVEL:
-        path = Path(built_dir) / dataset.release_tag / f"{dataset.stem}_{season}.parquet"
-        if not path.is_file():
+        if dataset.key not in TREE_FLAG_SOURCES:
             continue
-        built = pl.read_parquet(path, columns=["game_id"])
-        gids = (
-            built.select(_utf8_game_id(pl.col("game_id"), built.schema["game_id"]))["game_id"]
-            .unique()
-            .to_list()
-        )
+        path = _flag_path(dataset, "", season, base)
+        gids = _file_game_ids(path) if path is not None and path.is_file() else []
         out = out.with_columns(
             _utf8_game_id(pl.col(_YEARLY_GID), out.schema[_YEARLY_GID])
             .is_in(gids)
             .alias(f"in_{dataset.key}")
         )
+    return _ensure_flags(out)
+
+
+def stamp_from_built(
+    schedule: pl.DataFrame,
+    built_dir: str | Path,
+    season: int,
+    base: str | Path | None = None,
+) -> pl.DataFrame:
+    """Restamp ``in_*`` from this run's built season artifacts (the exact truth).
+
+    ``built_dir`` follows the build CLI's output contract:
+    ``{out}/{release_tag}/{stem}_{season}.parquet``. A dataset this run wrote no
+    file for keeps the flag the season file carries (the build writes each dataset
+    it compiled, so a missing file is a dataset it did not run). The datasets in
+    :data:`TREE_FLAG_SOURCES` are never read from ``built_dir``: with ``base`` they
+    come from the committed tree (:func:`stamp_tree_flags`, false when the tree has
+    no file for the season); without it they keep their current value.
+    """
+    out = schedule
+    for dataset in GAME_LEVEL:
+        if dataset.key in TREE_FLAG_SOURCES:
+            continue
+        path = _flag_path(dataset, built_dir, season, base)
+        if path is None or not path.is_file():
+            continue
+        out = out.with_columns(
+            _utf8_game_id(pl.col(_YEARLY_GID), out.schema[_YEARLY_GID])
+            .is_in(_file_game_ids(path))
+            .alias(f"in_{dataset.key}")
+        )
+    if base is not None:
+        out = stamp_tree_flags(out, season, base)
     return _ensure_flags(out)
 
 
@@ -114,22 +173,37 @@ def raw_store_game_ids(raw_root: str | Path) -> dict[str, set[str]]:
     return sets
 
 
-def stamp_from_raw(schedule: pl.DataFrame, endpoint_gids: dict[str, set[str]]) -> pl.DataFrame:
+def stamp_from_raw(
+    schedule: pl.DataFrame,
+    endpoint_gids: dict[str, set[str]],
+    *,
+    season: int | None = None,
+    base: str | Path | None = None,
+) -> pl.DataFrame:
     """Restamp ``in_*`` from raw-store presence of each dataset's source endpoint.
 
     ponytail: the reshaper is a pure function of the raw store, so raw presence
     is a faithful proxy for compilation membership — except that a captured
     ``boxscoresummaryv2`` can carry an empty result set. ``stamp_from_built``
     (exact, from the run's artifacts) wins whenever a build just happened.
+
+    Raw presence is no proxy for the :data:`TREE_FLAG_SOURCES` flags: a captured
+    game can be one the v3 build dropped, or in a season whose cutover was
+    refused. With ``season`` and ``base`` they come from the committed tree
+    (:func:`stamp_tree_flags`); without them they keep their current value.
     """
     out = schedule
     for dataset in GAME_LEVEL:
+        if dataset.key in TREE_FLAG_SOURCES:
+            continue
         gids = endpoint_gids.get(dataset.endpoint or "", set())
         out = out.with_columns(
             _utf8_game_id(pl.col(_YEARLY_GID), out.schema[_YEARLY_GID])
             .is_in(sorted(gids))
             .alias(f"in_{dataset.key}")
         )
+    if season is not None and base is not None:
+        out = stamp_tree_flags(out, season, base)
     return _ensure_flags(out)
 
 
