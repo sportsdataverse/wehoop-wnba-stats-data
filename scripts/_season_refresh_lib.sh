@@ -66,7 +66,7 @@ cutover_published() {
     0) return 0 ;;
     4)
       # the cutover log names every stale tag it checked; one hardcoded tag here would leave the rest stale
-      echo "WARN v3: assets uploaded but a season manifest is stale -- run the 'manifest build --tags ... --publish' command the cutover logged above (MANIFEST DRIFT lines)"
+      echo "WARN v3: assets uploaded but a season manifest is stale -- run the command on the cutover's 'Refresh it with:' line above (it lists every checked tag)"
       rc=1
       return 0
       ;;
