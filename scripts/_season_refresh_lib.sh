@@ -65,7 +65,8 @@ cutover_published() {
   case "$1" in
     0) return 0 ;;
     4)
-      echo "WARN v3: assets uploaded but the season manifest is stale -- run: python -m wnba_data_build.manifest build --tags wnba_stats_pbp --publish"
+      # the cutover log names every stale tag it checked; one hardcoded tag here would leave the rest stale
+      echo "WARN v3: assets uploaded but a season manifest is stale -- run the 'manifest build --tags ... --publish' command the cutover logged above (MANIFEST DRIFT lines)"
       rc=1
       return 0
       ;;

@@ -156,6 +156,8 @@ def test_cutover_exit_code_decides_the_tree_copy_and_rc(tmp_path: Path, crc: int
     assert ("COPY" in r.stdout.split()) is tree_copy_runs
     assert f"rc={rc}" in r.stdout
     assert ("manifest is stale" in r.stdout) is (crc == 4)
+    # the repair command is the cutover's (it lists every checked tag), never one hardcoded tag
+    assert "--tags wnba_stats_pbp" not in r.stdout
 
 
 def test_the_script_and_the_cutover_agree_on_the_manifest_drift_code() -> None:
