@@ -2453,7 +2453,7 @@ wheels = [
 [[package]]
 name = "sportsdataverse"
 version = "0.2.0"
-source = { git = "https://github.com/sportsdataverse/sportsdataverse-py?rev=0373295986b39414d31436ec99b2c3c3bbc3b633#0373295986b39414d31436ec99b2c3c3bbc3b633" }
+source = { git = "https://github.com/sportsdataverse/sportsdataverse-py?rev=c36bf4293ee23d0344c8cf293ca55794185e6379#c36bf4293ee23d0344c8cf293ca55794185e6379" }
 dependencies = [
     { name = "beautifulsoup4" },
     { name = "cyclopts" },
@@ -2869,7 +2869,7 @@ requires-dist = [
     { name = "pyarrow", specifier = ">=15.0" },
     { name = "pydantic", specifier = ">=2" },
     { name = "pyyaml", specifier = ">=6" },
-    { name = "sportsdataverse", git = "https://github.com/sportsdataverse/sportsdataverse-py?rev=0373295986b39414d31436ec99b2c3c3bbc3b633" },
+    { name = "sportsdataverse", git = "https://github.com/sportsdataverse/sportsdataverse-py?rev=c36bf4293ee23d0344c8cf293ca55794185e6379" },
 ]
 
 [package.metadata.requires-dev]
