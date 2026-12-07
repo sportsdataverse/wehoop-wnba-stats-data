@@ -139,3 +139,24 @@ def test_process_game_adds_the_possession_context(monkeypatch) -> None:
     assert seen["args"][0].equals(pbp) and seen["args"][1].equals(poss)
     assert pg.enhanced_pbp["possession_start_type"].to_list() == ["period_start"]
     assert pg.possessions.equals(poss)
+
+
+def test_a_context_failure_costs_the_game_and_names_the_cause(monkeypatch, caplog) -> None:
+    """A context error is game-local (None, as any engine gap) but logged with its type and message."""
+    import logging
+
+    import polars as pl
+    from sportsdataverse import _basketball_possession_context as ctx
+    from sportsdataverse.wnba import wnba_engine
+
+    def _boom(p, q):
+        raise ValueError("possession spans overlap")
+
+    monkeypatch.setattr(
+        wnba_engine, "wnba_enhanced_pbp", lambda gid: pl.DataFrame({"game_id": [gid]})
+    )
+    monkeypatch.setattr(wnba_engine, "wnba_possessions", lambda gid: pl.DataFrame())
+    monkeypatch.setattr(ctx, "v3_possession_context", _boom)
+    with caplog.at_level(logging.WARNING, logger="wnba_data_build.from_raw"):
+        assert from_raw.process_game(Path("."), "1022400001") is None
+    assert "1022400001: ValueError: possession spans overlap" in caplog.text

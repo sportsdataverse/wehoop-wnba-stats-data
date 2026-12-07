@@ -39,6 +39,7 @@ fetch path -- than the caller configured.
 
 from __future__ import annotations
 
+import logging
 import os
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -46,6 +47,8 @@ from pathlib import Path
 from typing import NamedTuple
 
 import polars as pl
+
+logger = logging.getLogger(__name__)
 
 
 class ProcessedGame(NamedTuple):
@@ -113,7 +116,7 @@ def readonly_store(root: str | Path) -> Iterator[None]:
 
 
 def process_game(root: str | Path, game_id: str) -> ProcessedGame | None:
-    """Derive one game's enhanced pbp, on-court lineups and possessions.
+    """Derive one game's enhanced pbp (with the v3 possession context), on-court lineups and possessions.
 
     Returns ``None`` when the engine cannot build the game from what was captured
     — a season is always partially swept, and one ungrounded game should cost that
@@ -140,7 +143,9 @@ def process_game(root: str | Path, game_id: str) -> ProcessedGame | None:
             # clutch, foul to give, intentional foul) on the engine's own possessions, as the NBA sibling does
             pbp = v3_possession_context(pbp, poss)
             return ProcessedGame(gid, pbp, wnba_on_court(gid), poss)
-        except Exception:  # noqa: BLE001 - a game-local gap must not kill the season
+        except Exception as exc:  # noqa: BLE001 - a game-local gap must not kill the season
+            # the caller only sees None: name the cause here
+            logger.warning("%s: %s: %s", gid, type(exc).__name__, exc)
             return None
 
 
