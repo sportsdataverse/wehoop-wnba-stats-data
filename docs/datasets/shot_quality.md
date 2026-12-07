@@ -45,7 +45,7 @@ From stats.wnba.com `shotqualityleaders` (LeagueID 10), the WNBA twin of nba.com
 | `avg_made_shot_quality_3pt` | Float64 |  |
 | `avg_missed_shot_quality_3pt` | Float64 |  |
 | `fg2m` | Int64 |  |
-| `fg2m_rank` | Int64 | Rank of `fg2m` among the endpoint's rows of the same season type, 1 = the highest value. |
+| `fg2m_rank` | Int64 | Meant as the rank of `fg2m` (1 = the highest), but wnba.com fills it with the `fg2a` rank (equal to `fg2a_rank` on every 2025 row); rank `fg2m` yourself. |
 | `fg2a` | Int64 |  |
 | `fg2a_rank` | Int64 | Rank of `fg2a` among the endpoint's rows of the same season type, 1 = the highest value. |
 | `fg3m` | Int64 | Three-point field goals made. |

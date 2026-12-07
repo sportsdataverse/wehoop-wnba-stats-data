@@ -2,7 +2,7 @@
 
 WNBA Stats Gravity Leaders from wehoop data repository — `gravityleaders` (season-level).
 
-From stats.wnba.com `gravityleaders` (LeagueID 10), the WNBA twin of nba.com's Inside the Game gravity page. One row per qualified player per season type: gravity score overall and on/off ball x perimeter/interior (frames, score and average score); `minutes` and the box columns (`pts`, `reb`, `ast`, ...) are per-game averages. `season_type` is `regular-season` or `playoffs`. The endpoint filters to qualified players server-side and no parameter lifts it (the 2025 regular-season rows bottom out at GP 28 and 19.1 MPG; the playoff bar is lower), so a player missing here was below the bar, not untracked. Ids are stats.wnba.com ids (`player_id` / `team_id` Int64). Span 2025-present; earlier seasons answer HTTP 500. Columns and slugs match hoopR-nba-stats-data's `nba_stats_gravity`.
+From stats.wnba.com `gravityleaders` (LeagueID 10), the WNBA twin of nba.com's Inside the Game gravity page. One row per qualified player per season type: gravity score overall and on/off ball x perimeter/interior (frames, score and average score); `minutes` and the box columns (`pts`, `reb`, `ast`, ...) are per-game averages. `season_type` is `regular-season` or `playoffs`. The endpoint filters to qualified players server-side and no parameter lifts it (the 2025 regular-season rows bottom out at GP 28 and 19.1 MPG; playoff rows go down to GP 2), so a player missing here was below the bar, not untracked. Ids are stats.wnba.com ids (`player_id` / `team_id` Int64). Span 2025-present; earlier seasons answer HTTP 500. Columns and slugs match hoopR-nba-stats-data's `nba_stats_gravity`.
 
 | | |
 |---|---|

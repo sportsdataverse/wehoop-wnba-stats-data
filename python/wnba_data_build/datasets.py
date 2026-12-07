@@ -280,7 +280,7 @@ _ITG = (
     "From stats.wnba.com `{ep}` (LeagueID 10), {page}. "
     "{grain} `season_type` is `regular-season` or `playoffs`. The endpoint filters to "
     "qualified players server-side and no parameter lifts it (the 2025 regular-season rows "
-    "bottom out at {cut}; the playoff bar is lower), so a player missing here was below the "
+    "bottom out at {cut}), so a player missing here was below the "
     "bar, not untracked. Ids are stats.wnba.com ids "
     "(`player_id` / `team_id` Int64). Span 2025-present; earlier seasons answer HTTP 500. "
     "Columns and slugs match hoopR-nba-stats-data's `nba_stats_{tag}`."
@@ -291,7 +291,7 @@ RELEASE_NOTES["wnba_stats_shot_quality"] = _ITG.format(
     grain="One row per qualified shooter per season type: average shot quality (all, made, "
     "missed; 2PT and 3PT), FG% above expected, defender distance, hand height and pressure, "
     "with the league rank of each.",
-    cut="FGA 207",
+    cut="FGA 207; the playoff bar is lower",
     tag="shot_quality",
 )
 RELEASE_NOTES["wnba_stats_gravity"] = _ITG.format(
@@ -300,7 +300,7 @@ RELEASE_NOTES["wnba_stats_gravity"] = _ITG.format(
     grain="One row per qualified player per season type: gravity score overall and on/off "
     "ball x perimeter/interior (frames, score and average score); `minutes` and the box "
     "columns (`pts`, `reb`, `ast`, ...) are per-game averages.",
-    cut="GP 28 and 19.1 MPG",
+    cut="GP 28 and 19.1 MPG; playoff rows go down to GP 2",
     tag="gravity",
 )
 
