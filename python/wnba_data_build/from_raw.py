@@ -119,6 +119,7 @@ def process_game(root: str | Path, game_id: str) -> ProcessedGame | None:
     — a season is always partially swept, and one ungrounded game should cost that
     game rather than the season.
     """
+    from sportsdataverse._basketball_possession_context import v3_possession_context
     from sportsdataverse.wnba.wnba_engine import (
         wnba_enhanced_pbp,
         wnba_on_court,
@@ -134,7 +135,11 @@ def process_game(root: str | Path, game_id: str) -> ProcessedGame | None:
             # unless it is checked for. Report it as the gap it is.
             if not isinstance(pbp, pl.DataFrame) or pbp.is_empty():
                 return None
-            return ProcessedGame(gid, pbp, wnba_on_court(gid), wnba_possessions(gid))
+            poss = wnba_possessions(gid)
+            # possession context (start type, ATO, seconds in, putback, and-one, free-throw trips, heave,
+            # clutch, foul to give, intentional foul) on the engine's own possessions, as the NBA sibling does
+            pbp = v3_possession_context(pbp, poss)
+            return ProcessedGame(gid, pbp, wnba_on_court(gid), poss)
         except Exception:  # noqa: BLE001 - a game-local gap must not kill the season
             return None
 
