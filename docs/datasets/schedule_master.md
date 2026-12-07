@@ -9,7 +9,7 @@ Stage-99 schedule-master artifact (spec D34/D36): every game the schedule knows 
 
 ## Automation
 
-`.github/workflows/daily_wnba_stats.yml` — nightly scrape + build + publish (draft additionally refreshes annually via `annual_wnba_stats_draft.yml`). Runs `scripts/daily_wnba_stats_python_processor.sh`; the stage-99 schedule master is restamped at the end of every run.
+`.github/workflows/daily_wnba_stats.yml` — nightly build + publish from the raw store (capture runs in `wehoop-wnba-stats-raw`; this repo makes no stats.wnba.com calls; draft additionally refreshes annually via `annual_wnba_stats_draft.yml`). Runs `scripts/daily_wnba_stats_python_processor.sh`; the stage-99 schedule master is restamped at the end of every run.
 
 ## Columns
 
@@ -35,4 +35,4 @@ Stage-99 schedule-master artifact (spec D34/D36): every game the schedule knows 
 
 ## Coverage
 
-_6,969 games across 30 seasons (committed)._
+_7,021 games across 30 seasons (committed)._

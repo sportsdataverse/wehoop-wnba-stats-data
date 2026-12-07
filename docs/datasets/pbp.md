@@ -8,13 +8,13 @@ WNBA Stats Play-by-Play from wehoop data repository — `playbyplayv3` (game-lev
 | **Release tag** | [`wnba_stats_pbp`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/wnba_stats_pbp) |
 | **File stem** | `play_by_play_{season}.{parquet,csv,rds}` |
 | **Seasons built** | 1997–2026 (30 seasons) |
-| **Last published** | 2026-09-02 (newest release asset) |
+| **Last published** | 2026-10-31 (newest release asset) |
 | **Tag created** | 2023-04-03 |
 | **Release assets** | 99 |
 
 ## Automation
 
-`.github/workflows/daily_wnba_stats.yml` — nightly scrape + build + publish (draft additionally refreshes annually via `annual_wnba_stats_draft.yml`). Runs `scripts/daily_wnba_stats_python_processor.sh`; the stage-99 schedule master is restamped at the end of every run.
+`.github/workflows/daily_wnba_stats.yml` — nightly build + publish from the raw store (capture runs in `wehoop-wnba-stats-raw`; this repo makes no stats.wnba.com calls; draft additionally refreshes annually via `annual_wnba_stats_draft.yml`). Runs `scripts/daily_wnba_stats_python_processor.sh`; the stage-99 schedule master is restamped at the end of every run.
 
 ## Caveats
 
@@ -83,4 +83,4 @@ WNBA Stats Play-by-Play from wehoop data repository — `playbyplayv3` (game-lev
 | 2023 | 260 | 260 |
 | 2024 | 262 | 262 |
 | 2025 | 310 | 310 |
-| 2026 | 300 | 300 |
+| 2026 | 352 | 352 |

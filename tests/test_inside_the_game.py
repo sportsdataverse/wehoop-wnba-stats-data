@@ -127,3 +127,50 @@ def test_unexpected_capture_variant_raises(tmp_path, stem):
     root = _one(tmp_path, "shotqualityleaders", stem, lambda r: r)
     with pytest.raises(ValueError, match="unexpected capture variant"):
         build_inside_the_game(root, BY_KEY["shot_quality"], 2025)
+
+
+def test_a_single_null_id_survives_the_cast(tmp_path):
+    rows = iter([None, 1642784])
+    root = _one(tmp_path, "gravityleaders", "playoffs", lambda r: {**r, "PLAYERID": next(rows)})
+    df = build_inside_the_game(root, BY_KEY["gravity"], 2025)
+    assert df.schema["player_id"] == pl.Int64 and df["player_id"].to_list() == [None, 1642784]
+
+
+def test_all_null_new_column_is_typed_string(tmp_path):
+    root = _one(tmp_path, "gravityleaders", "playoffs", lambda r: {**r, "NEWTHING": None})
+    df = build_inside_the_game(root, BY_KEY["gravity"], 2025)
+    assert df.schema["newthing"] == pl.String
+
+
+def test_variant_name_is_checked_before_an_empty_capture_is_skipped(tmp_path):
+    root = _one(tmp_path, "gravityleaders", "regular-season", lambda r: r)
+    (root / "gravityleaders" / "2025" / "preseason.json").write_text('{"leaders": []}')
+    with pytest.raises(ValueError, match="preseason.json: unexpected capture variant"):
+        build_inside_the_game(root, BY_KEY["gravity"], 2025)
+
+
+@pytest.mark.parametrize("body", ["{not json", '{"message": "An error has occurred."}'])
+def test_unreadable_variant_raises_instead_of_dropping_its_rows(tmp_path, body):
+    root = _one(tmp_path, "gravityleaders", "regular-season", lambda r: r)
+    (root / "gravityleaders" / "2025" / "playoffs.json").write_text(body)
+    with pytest.raises(ValueError, match="playoffs.json: no 'leaders' list"):
+        build_inside_the_game(root, BY_KEY["gravity"], 2025)
+
+
+def test_explicit_empty_variant_is_skipped(tmp_path):
+    root = _one(tmp_path, "gravityleaders", "playoffs", lambda r: r)
+    (root / "gravityleaders" / "2025" / "regular-season.json").write_text('{"leaders": []}')
+    df = build_inside_the_game(root, BY_KEY["gravity"], 2025)
+    assert df["season_type"].unique().to_list() == ["playoffs"]
+
+
+def test_one_variant_losing_its_id_raises_even_when_another_has_it(tmp_path):
+    def drop(r):
+        r.pop("PLAYERID")
+        return r
+
+    root = _one(tmp_path, "gravityleaders", "playoffs", drop)
+    src = RAW / "gravityleaders" / "2025" / "regular-season.json"
+    (root / "gravityleaders" / "2025" / "regular-season.json").write_text(src.read_text())
+    with pytest.raises(ValueError, match="playoffs.json: player_id is missing or all null"):
+        build_inside_the_game(root, BY_KEY["gravity"], 2025)

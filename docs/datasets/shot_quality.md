@@ -2,7 +2,7 @@
 
 WNBA Stats Shot Quality Leaders from wehoop data repository — `shotqualityleaders` (season-level).
 
-From stats.wnba.com `shotqualityleaders` (LeagueID 10), the WNBA twin of nba.com's Inside the Game shot difficulty page. One row per qualified shooter per season type: average shot quality (all, made, missed; 2PT and 3PT), FG% above expected, defender distance, hand height and pressure, with the league rank of each. `season_type` is `regular-season` or `playoffs`. The endpoint filters to qualified players server-side and no parameter lifts it (lowest qualified FGA 207 over 2025), so a player missing here was below the bar, not untracked. Ids are stats.wnba.com ids (`player_id` / `team_id` Int64). Span 2025-present; earlier seasons answer HTTP 500. Columns and slugs match hoopR-nba-stats-data's `nba_stats_shot_quality`.
+From stats.wnba.com `shotqualityleaders` (LeagueID 10), the WNBA twin of nba.com's Inside the Game shot difficulty page. One row per qualified shooter per season type: average shot quality (all, made, missed; 2PT and 3PT), FG% above expected, defender distance, hand height and pressure, with the league rank of each. `season_type` is `regular-season` or `playoffs`. The endpoint filters to qualified players server-side and no parameter lifts it (the 2025 regular-season rows bottom out at FGA 207; the playoff bar is lower), so a player missing here was below the bar, not untracked. Ids are stats.wnba.com ids (`player_id` / `team_id` Int64). Span 2025-present; earlier seasons answer HTTP 500. Columns and slugs match hoopR-nba-stats-data's `nba_stats_shot_quality`.
 
 | | |
 |---|---|
@@ -16,7 +16,7 @@ From stats.wnba.com `shotqualityleaders` (LeagueID 10), the WNBA twin of nba.com
 
 ## Automation
 
-`.github/workflows/daily_wnba_stats.yml` — nightly scrape + build + publish (draft additionally refreshes annually via `annual_wnba_stats_draft.yml`). Runs `scripts/daily_wnba_stats_python_processor.sh`; the stage-99 schedule master is restamped at the end of every run.
+`.github/workflows/daily_wnba_stats.yml` — nightly build + publish from the raw store (capture runs in `wehoop-wnba-stats-raw`; this repo makes no stats.wnba.com calls; draft additionally refreshes annually via `annual_wnba_stats_draft.yml`). Runs `scripts/daily_wnba_stats_python_processor.sh`; the stage-99 schedule master is restamped at the end of every run.
 
 ## Columns
 
@@ -63,12 +63,12 @@ From stats.wnba.com `shotqualityleaders` (LeagueID 10), the WNBA twin of nba.com
 | `avg_defensive_hand_height` | Float64 |  |
 | `avg_defender_ball_distance` | Float64 |  |
 | `avg_shooter_speed` | Float64 |  |
-| `avg_rotation_degrees` | Float64 |  |
+| `avg_rotation_degrees` | Float64 | Mean shooter rotation (degrees) on the player's attempts. |
 | `avg_defender_pressure_score` | Float64 | Mean defender pressure score on the player's attempts. |
 | `avg_shot_quality_rank` | Int64 | Rank of `avg_shot_quality` among the endpoint's rows of the same season type, 1 = the highest value. |
 | `avg_made_shot_quality_rank` | Int64 | Rank of `avg_made_shot_quality` among the endpoint's rows of the same season type, 1 = the highest value. |
 | `avg_missed_shot_quality_rank` | Int64 | Rank of `avg_missed_shot_quality` among the endpoint's rows of the same season type, 1 = the highest value. |
-| `min_shot_quality_on_make_rank` | Int64 | Rank of `min_shot_quality_on_make` among the endpoint's rows of the same season type, 1 = the highest value. |
+| `min_shot_quality_on_make_rank` | Int64 | Rank of `min_shot_quality_on_make` among the endpoint's rows of the same season type, 1 = the LOWEST value. |
 | `avg_shot_quality_2pt_rank` | Int64 | Rank of `avg_shot_quality_2pt` among the endpoint's rows of the same season type, 1 = the highest value. |
 | `avg_made_shot_quality_2pt_rank` | Int64 | Rank of `avg_made_shot_quality_2pt` among the endpoint's rows of the same season type, 1 = the highest value. |
 | `avg_missed_shot_quality_2pt_rank` | Int64 | Rank of `avg_missed_shot_quality_2pt` among the endpoint's rows of the same season type, 1 = the highest value. |

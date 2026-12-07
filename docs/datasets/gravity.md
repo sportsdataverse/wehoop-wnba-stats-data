@@ -2,7 +2,7 @@
 
 WNBA Stats Gravity Leaders from wehoop data repository — `gravityleaders` (season-level).
 
-From stats.wnba.com `gravityleaders` (LeagueID 10), the WNBA twin of nba.com's Inside the Game gravity page. One row per qualified player per season type: gravity score overall and on/off ball x perimeter/interior (frames, total and per-frame average). `season_type` is `regular-season` or `playoffs`. The endpoint filters to qualified players server-side and no parameter lifts it (lowest qualified GP 28 and 19.1 MPG over 2025), so a player missing here was below the bar, not untracked. Ids are stats.wnba.com ids (`player_id` / `team_id` Int64). Span 2025-present; earlier seasons answer HTTP 500. Columns and slugs match hoopR-nba-stats-data's `nba_stats_gravity`.
+From stats.wnba.com `gravityleaders` (LeagueID 10), the WNBA twin of nba.com's Inside the Game gravity page. One row per qualified player per season type: gravity score overall and on/off ball x perimeter/interior (frames, score and average score); `minutes` and the box columns (`pts`, `reb`, `ast`, ...) are per-game averages. `season_type` is `regular-season` or `playoffs`. The endpoint filters to qualified players server-side and no parameter lifts it (the 2025 regular-season rows bottom out at GP 28 and 19.1 MPG; the playoff bar is lower), so a player missing here was below the bar, not untracked. Ids are stats.wnba.com ids (`player_id` / `team_id` Int64). Span 2025-present; earlier seasons answer HTTP 500. Columns and slugs match hoopR-nba-stats-data's `nba_stats_gravity`.
 
 | | |
 |---|---|
@@ -16,7 +16,7 @@ From stats.wnba.com `gravityleaders` (LeagueID 10), the WNBA twin of nba.com's I
 
 ## Automation
 
-`.github/workflows/daily_wnba_stats.yml` — nightly scrape + build + publish (draft additionally refreshes annually via `annual_wnba_stats_draft.yml`). Runs `scripts/daily_wnba_stats_python_processor.sh`; the stage-99 schedule master is restamped at the end of every run.
+`.github/workflows/daily_wnba_stats.yml` — nightly build + publish from the raw store (capture runs in `wehoop-wnba-stats-raw`; this repo makes no stats.wnba.com calls; draft additionally refreshes annually via `annual_wnba_stats_draft.yml`). Runs `scripts/daily_wnba_stats_python_processor.sh`; the stage-99 schedule master is restamped at the end of every run.
 
 ## Columns
 
@@ -32,9 +32,9 @@ From stats.wnba.com `gravityleaders` (LeagueID 10), the WNBA twin of nba.com's I
 | `team_abbreviation` | String | Three-letter team code ("NYL"). |
 | `team_name` | String | Team nickname or full name as the source endpoint ships it. |
 | `team_city` | String | Team city name. |
-| `frames` | Int64 | Tracking frames the player's gravity is measured over (the denominator of `avg_gravity_score`). |
-| `gravity_score` | Float64 | wnba.com gravity: how much defensive attention the player draws, summed over his tracked frames (`frames`); `avg_gravity_score` is per frame. The on/off ball x perimeter/interior columns split it by situation. |
-| `avg_gravity_score` | Float64 |  |
+| `frames` | Int64 | Tracking frames the player's gravity is measured over. |
+| `gravity_score` | Float64 | wnba.com gravity: how much defensive attention the player draws over her tracked frames (`frames`); `avg_gravity_score` is wnba.com's average form (it is not `gravity_score / frames`; wnba.com does not publish the definition). The on/off ball x perimeter/interior columns split it by situation. |
+| `avg_gravity_score` | Float64 | wnba.com's average gravity score (see `gravity_score`). |
 | `on_ball_perimeter_frames` | Int64 |  |
 | `on_ball_perimeter_gravity_score` | Float64 |  |
 | `avg_on_ball_perimeter_gravity_score` | Float64 |  |
@@ -47,7 +47,7 @@ From stats.wnba.com `gravityleaders` (LeagueID 10), the WNBA twin of nba.com's I
 | `off_ball_interior_frames` | Int64 |  |
 | `off_ball_interior_gravity_score` | Float64 |  |
 | `avg_off_ball_interior_gravity_score` | Float64 |  |
-| `games_played` | Int64 |  |
+| `games_played` | Int64 | Games the player appeared in, in this season type. |
 | `minutes` | Float64 |  |
 | `pts` | Float64 | Points. |
 | `reb` | Float64 | Total rebounds. |

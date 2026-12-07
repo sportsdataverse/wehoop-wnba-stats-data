@@ -8,13 +8,13 @@ WNBA Stats Coaches from wehoop data repository — `commonteamroster` (season-le
 | **Release tag** | [`wnba_stats_coaches`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/wnba_stats_coaches) |
 | **File stem** | `coaches_{season}.{parquet,csv,rds}` |
 | **Seasons built** | — |
-| **Last published** | 2026-09-02 (newest release asset) |
+| **Last published** | 2026-10-11 (newest release asset) |
 | **Tag created** | 2026-05-11 |
 | **Release assets** | 92 |
 
 ## Automation
 
-`.github/workflows/daily_wnba_stats.yml` — nightly scrape + build + publish (draft additionally refreshes annually via `annual_wnba_stats_draft.yml`). Runs `scripts/daily_wnba_stats_python_processor.sh`; the stage-99 schedule master is restamped at the end of every run.
+`.github/workflows/daily_wnba_stats.yml` — nightly build + publish from the raw store (capture runs in `wehoop-wnba-stats-raw`; this repo makes no stats.wnba.com calls; draft additionally refreshes annually via `annual_wnba_stats_draft.yml`). Runs `scripts/daily_wnba_stats_python_processor.sh`; the stage-99 schedule master is restamped at the end of every run.
 
 ## Caveats
 
