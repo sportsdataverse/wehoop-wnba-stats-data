@@ -18,7 +18,9 @@ def test_readonly_store_sets_and_restores(tmp_path: Path) -> None:
         assert os.environ["SDV_PY_WNBA_RAW_JSON_DIR"] == str(tmp_path)
         assert os.environ["SDV_PY_WNBA_RAW_JSON_READONLY"] == "1"
     assert os.environ.get("SDV_PY_WNBA_RAW_JSON_DIR") == before.get("SDV_PY_WNBA_RAW_JSON_DIR")
-    assert os.environ.get("SDV_PY_WNBA_RAW_JSON_READONLY") == before.get("SDV_PY_WNBA_RAW_JSON_READONLY")
+    assert os.environ.get("SDV_PY_WNBA_RAW_JSON_READONLY") == before.get(
+        "SDV_PY_WNBA_RAW_JSON_READONLY"
+    )
 
 
 def test_readonly_store_restores_on_exception(tmp_path: Path) -> None:
@@ -86,3 +88,77 @@ def test_derives_a_real_game_from_captures_only() -> None:
     # possessions are a coarser grain than plays -- if they ever match, the
     # possession grouping has collapsed to one row per play
     assert pg.possessions.height < pg.enhanced_pbp.height
+
+
+@needs_real
+def test_a_real_game_carries_the_possession_context() -> None:
+    import polars as pl
+    from sportsdataverse._basketball_possession_context import V3_CONTEXT_SCHEMA
+    from wnba_data_build import raw
+
+    gids = raw.available_games(REAL, "playbyplayv3", 2024)[:1]
+    if not gids:
+        pytest.skip("no 2024 play-by-play captured")
+    pg = from_raw.process_game(REAL, gids[0])
+    assert pg is not None
+    pbp = pg.enhanced_pbp
+    assert pbp.columns[-len(V3_CONTEXT_SCHEMA) :] == list(V3_CONTEXT_SCHEMA)
+    # every possession the engine built starts with a typed hand-over, made free throws included
+    first = pg.possessions.select(pl.col("start_order_index").cast(pl.Int64).alias("order_index"))
+    starts = pbp.with_columns(pl.col("order_index").cast(pl.Int64)).join(
+        first, on="order_index", how="semi"
+    )
+    assert starts.height == pg.possessions.height
+    assert starts["possession_start_type"].null_count() == 0
+    assert set(starts["possession_start_type"]) >= {
+        "period_start",
+        "after_made_fg",
+        "after_made_ft",
+        "after_def_rebound",
+    }
+
+
+def test_process_game_adds_the_possession_context(monkeypatch) -> None:
+    """The engine's pbp and possessions go through v3_possession_context, and its output is what ships."""
+    import polars as pl
+    from sportsdataverse import _basketball_possession_context as ctx
+    from sportsdataverse.wnba import wnba_engine
+
+    pbp = pl.DataFrame({"game_id": ["1022400001"], "order_index": [1]})
+    poss = pl.DataFrame({"game_id": ["1022400001"], "possession_number": [1]})
+    seen = {}
+
+    def _context(p, q):
+        seen["args"] = (p, q)
+        return p.with_columns(pl.lit("period_start").alias("possession_start_type"))
+
+    monkeypatch.setattr(wnba_engine, "wnba_enhanced_pbp", lambda gid: pbp)
+    monkeypatch.setattr(wnba_engine, "wnba_possessions", lambda gid: poss)
+    monkeypatch.setattr(wnba_engine, "wnba_on_court", lambda gid: pl.DataFrame())
+    monkeypatch.setattr(ctx, "v3_possession_context", _context)
+    pg = from_raw.process_game(Path("."), "1022400001")
+    assert pg is not None
+    assert seen["args"][0].equals(pbp) and seen["args"][1].equals(poss)
+    assert pg.enhanced_pbp["possession_start_type"].to_list() == ["period_start"]
+    assert pg.possessions.equals(poss)
+
+
+def test_a_context_failure_costs_the_game_and_names_the_cause(monkeypatch, caplog) -> None:
+    """A context error is game-local (None, as any engine gap) but logged with its type and message."""
+    import logging
+
+    import polars as pl
+    from sportsdataverse import _basketball_possession_context as ctx
+    from sportsdataverse.wnba import wnba_engine
+
+    def _boom(p, q):
+        raise ValueError("possession spans overlap")
+
+    monkeypatch.setattr(
+        wnba_engine, "wnba_enhanced_pbp", lambda gid: pl.DataFrame({"game_id": [gid]})
+    )
+    monkeypatch.setattr(wnba_engine, "wnba_possessions", lambda gid: pl.DataFrame())
+    monkeypatch.setattr(ctx, "v3_possession_context", _boom)
+    with caplog.at_level(logging.WARNING, logger="wnba_data_build.from_raw"):
+        assert from_raw.process_game(Path("."), "1022400001") is None
+    assert "1022400001: ValueError: possession spans overlap" in caplog.text

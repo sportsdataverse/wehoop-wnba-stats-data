@@ -39,6 +39,7 @@ fetch path -- than the caller configured.
 
 from __future__ import annotations
 
+import logging
 import os
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -46,6 +47,8 @@ from pathlib import Path
 from typing import NamedTuple
 
 import polars as pl
+
+logger = logging.getLogger(__name__)
 
 
 class ProcessedGame(NamedTuple):
@@ -113,12 +116,13 @@ def readonly_store(root: str | Path) -> Iterator[None]:
 
 
 def process_game(root: str | Path, game_id: str) -> ProcessedGame | None:
-    """Derive one game's enhanced pbp, on-court lineups and possessions.
+    """Derive one game's enhanced pbp (with the v3 possession context), on-court lineups and possessions.
 
     Returns ``None`` when the engine cannot build the game from what was captured
     — a season is always partially swept, and one ungrounded game should cost that
     game rather than the season.
     """
+    from sportsdataverse._basketball_possession_context import v3_possession_context
     from sportsdataverse.wnba.wnba_engine import (
         wnba_enhanced_pbp,
         wnba_on_court,
@@ -134,8 +138,16 @@ def process_game(root: str | Path, game_id: str) -> ProcessedGame | None:
             # unless it is checked for. Report it as the gap it is.
             if not isinstance(pbp, pl.DataFrame) or pbp.is_empty():
                 return None
-            return ProcessedGame(gid, pbp, wnba_on_court(gid), wnba_possessions(gid))
-        except Exception:  # noqa: BLE001 - a game-local gap must not kill the season
+            poss = wnba_possessions(gid)
+            # possession context (start type, ATO, seconds in, putback, and-one, free-throw trips, heave,
+            # clutch, foul to give, intentional foul) on the engine's own possessions. Unlike the NBA sibling the
+            # pbp carries no possession_number: a row joins its possession by order_index in
+            # [start_order_index, end_order_index]
+            pbp = v3_possession_context(pbp, poss)
+            return ProcessedGame(gid, pbp, wnba_on_court(gid), poss)
+        except Exception as exc:  # noqa: BLE001 - a game-local gap must not kill the season
+            # the caller only sees None: name the cause here
+            logger.warning("%s: %s: %s", gid, type(exc).__name__, exc)
             return None
 
 
