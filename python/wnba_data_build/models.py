@@ -1115,6 +1115,108 @@ class RollingWindows(WnbaStatsDataset):
     id_source: Optional[str] = None
 
 
+class ShotQuality(WnbaStatsDataset):
+    """`shot_quality` -- `shotqualityleaders`, one row per qualified shooter per season type."""
+
+    season: Optional[int] = None
+    season_type: Optional[str] = None
+    player_id: Optional[int] = None
+    first_name: Optional[str] = None
+    last_name: Optional[str] = None
+    player_name: Optional[str] = None
+    jersey_num: Optional[str] = None
+    position: Optional[str] = None
+    team_id: Optional[int] = None
+    team_city: Optional[str] = None
+    team_name: Optional[str] = None
+    team_abbreviation: Optional[str] = None
+    avg_shot_quality: Optional[float] = None
+    avg_made_shot_quality: Optional[float] = None
+    avg_missed_shot_quality: Optional[float] = None
+    min_shot_quality_on_make: Optional[float] = None
+    avg_shot_quality_2pt: Optional[float] = None
+    avg_made_shot_quality_2pt: Optional[float] = None
+    avg_missed_shot_quality_2pt: Optional[float] = None
+    avg_shot_quality_3pt: Optional[float] = None
+    avg_made_shot_quality_3pt: Optional[float] = None
+    avg_missed_shot_quality_3pt: Optional[float] = None
+    fg2m: Optional[int] = None
+    fg2m_rank: Optional[int] = None
+    fg2a: Optional[int] = None
+    fg2a_rank: Optional[int] = None
+    fg3m: Optional[int] = None
+    fg3m_rank: Optional[int] = None
+    fg3a: Optional[int] = None
+    fg3a_rank: Optional[int] = None
+    fgm: Optional[int] = None
+    fgm_rank: Optional[int] = None
+    fga: Optional[int] = None
+    fga_rank: Optional[int] = None
+    fg_pct: Optional[float] = None
+    fg_pct_above_expected: Optional[float] = None
+    fg3_pct: Optional[float] = None
+    fg3_pct_above_expected: Optional[float] = None
+    avg_defensive_hand_height: Optional[float] = None
+    avg_defender_ball_distance: Optional[float] = None
+    avg_shooter_speed: Optional[float] = None
+    avg_rotation_degrees: Optional[float] = None
+    avg_defender_pressure_score: Optional[float] = None
+    avg_shot_quality_rank: Optional[int] = None
+    avg_made_shot_quality_rank: Optional[int] = None
+    avg_missed_shot_quality_rank: Optional[int] = None
+    min_shot_quality_on_make_rank: Optional[int] = None
+    avg_shot_quality_2pt_rank: Optional[int] = None
+    avg_made_shot_quality_2pt_rank: Optional[int] = None
+    avg_missed_shot_quality_2pt_rank: Optional[int] = None
+    avg_shot_quality_3pt_rank: Optional[int] = None
+    avg_made_shot_quality_3pt_rank: Optional[int] = None
+    avg_missed_shot_quality_3pt_rank: Optional[int] = None
+    fg_pct_rank: Optional[int] = None
+    fg_pct_above_expected_rank: Optional[int] = None
+    fg3_pct_rank: Optional[int] = None
+    fg3_pct_above_expected_rank: Optional[int] = None
+    avg_defensive_hand_height_rank: Optional[int] = None
+    avg_defender_ball_distance_rank: Optional[int] = None
+    avg_shooter_speed_rank: Optional[int] = None
+    avg_rotation_degrees_rank: Optional[int] = None
+    avg_defender_pressure_score_rank: Optional[int] = None
+
+
+class Gravity(WnbaStatsDataset):
+    """`gravity` -- `gravityleaders`, one row per qualified player per season type."""
+
+    season: Optional[int] = None
+    season_type: Optional[str] = None
+    player_id: Optional[int] = None
+    first_name: Optional[str] = None
+    last_name: Optional[str] = None
+    jersey_num: Optional[str] = None
+    team_id: Optional[int] = None
+    team_abbreviation: Optional[str] = None
+    team_name: Optional[str] = None
+    team_city: Optional[str] = None
+    frames: Optional[int] = None
+    gravity_score: Optional[float] = None
+    avg_gravity_score: Optional[float] = None
+    on_ball_perimeter_frames: Optional[int] = None
+    on_ball_perimeter_gravity_score: Optional[float] = None
+    avg_on_ball_perimeter_gravity_score: Optional[float] = None
+    off_ball_perimeter_frames: Optional[int] = None
+    off_ball_perimeter_gravity_score: Optional[float] = None
+    avg_off_ball_perimeter_gravity_score: Optional[float] = None
+    on_ball_interior_frames: Optional[int] = None
+    on_ball_interior_gravity_score: Optional[float] = None
+    avg_on_ball_interior_gravity_score: Optional[float] = None
+    off_ball_interior_frames: Optional[int] = None
+    off_ball_interior_gravity_score: Optional[float] = None
+    avg_off_ball_interior_gravity_score: Optional[float] = None
+    games_played: Optional[int] = None
+    minutes: Optional[float] = None
+    pts: Optional[float] = None
+    reb: Optional[float] = None
+    ast: Optional[float] = None
+
+
 MODELS: dict[str, type[WnbaStatsDataset]] = {
     "standings": Standings,
     "player_season_stats": PlayerSeasonStats,
@@ -1133,6 +1235,8 @@ MODELS: dict[str, type[WnbaStatsDataset]] = {
     "shots": Shots,
     "rolling_windows": RollingWindows,
     "metric_curves": MetricCurves,
+    "shot_quality": ShotQuality,
+    "gravity": Gravity,
     "schedule_master": ScheduleMaster,
     "games_in_data_repo": GamesInDataRepo,
 }

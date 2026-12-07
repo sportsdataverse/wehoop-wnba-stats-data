@@ -60,6 +60,9 @@ create_release("wnba_stats_rolling_windows",     "WNBA Rolling Shooting Windows 
 # The build CLI's --publish also creates it (with datasets.RELEASE_NOTES as the
 # body) on first upload; listed here so the inventory stays complete.
 create_release("wnba_stats_metric_curves",       "WNBA Metric Curves Data (FG% by shot distance, derived from wnba_stats_shots)")
+# Stages 18-19: Inside the Game (stats.wnba.com shotqualityleaders / gravityleaders).
+create_release("wnba_stats_shot_quality",       "WNBA Shot Quality Leaders Data (from stats.wnba.com)")
+create_release("wnba_stats_gravity",            "WNBA Gravity Leaders Data (from stats.wnba.com)")
 
 # Program V (D26d) cutover targets. `wnba_stats_game_lineups` is the PER-GAME
 # lineups dataset and is deliberately NOT `wnba_stats_lineups` above, which

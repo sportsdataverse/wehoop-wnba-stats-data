@@ -8,13 +8,13 @@ WNBA Stats Game Rosters from wehoop data repository — `boxscoresummaryv2` (gam
 | **Release tag** | [`wnba_stats_game_rosters`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/wnba_stats_game_rosters) |
 | **File stem** | `game_rosters_{season}.{parquet,csv,rds}` |
 | **Seasons built** | 1997–2026 (30 seasons) |
-| **Last published** | 2026-09-02 (newest release asset) |
+| **Last published** | 2026-10-27 (newest release asset) |
 | **Tag created** | 2026-05-11 |
 | **Release assets** | 95 |
 
 ## Automation
 
-`.github/workflows/daily_wnba_stats.yml` — nightly scrape + build + publish (draft additionally refreshes annually via `annual_wnba_stats_draft.yml`). Runs `scripts/daily_wnba_stats_python_processor.sh`; the stage-99 schedule master is restamped at the end of every run.
+`.github/workflows/daily_wnba_stats.yml` — nightly build + publish from the raw store (capture runs in `wehoop-wnba-stats-raw`; this repo makes no stats.wnba.com calls; draft additionally refreshes annually via `annual_wnba_stats_draft.yml`). Runs `scripts/daily_wnba_stats_python_processor.sh`; the stage-99 schedule master is restamped at the end of every run.
 
 ## Columns
 
@@ -64,4 +64,4 @@ WNBA Stats Game Rosters from wehoop data repository — `boxscoresummaryv2` (gam
 | 2023 | 260 | 260 |
 | 2024 | 262 | 262 |
 | 2025 | 310 | 310 |
-| 2026 | 267 | 300 |
+| 2026 | 310 | 352 |

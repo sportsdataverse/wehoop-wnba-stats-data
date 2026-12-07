@@ -78,6 +78,8 @@ BUILDER = {
     "shots": "python/wnba_stats_15_shots_creation.py",
     "rolling_windows": "python/wnba_stats_16_rolling_windows_creation.py",
     "metric_curves": "python/wnba_stats_17_metric_curves_creation.py",
+    "shot_quality": "python/wnba_stats_18_shot_quality_creation.py",
+    "gravity": "python/wnba_stats_19_gravity_creation.py",
     "schedule_master": "python/wnba_stats_99_schedule_master_creation.py",
     "games_in_data_repo": "python/wnba_stats_99_schedule_master_creation.py",
 }
@@ -95,8 +97,9 @@ MASTERS = {
 PAGES: tuple[str, ...] = tuple(d.key for d in DATASETS) + tuple(MASTERS)
 
 AUTOMATION = (
-    "`.github/workflows/daily_wnba_stats.yml` — nightly scrape + build + "
-    "publish (draft additionally refreshes annually via "
+    "`.github/workflows/daily_wnba_stats.yml` — nightly build + publish from the "
+    "raw store (capture runs in `wehoop-wnba-stats-raw`; this repo makes no "
+    "stats.wnba.com calls; draft additionally refreshes annually via "
     "`annual_wnba_stats_draft.yml`). Runs "
     "`scripts/daily_wnba_stats_python_processor.sh`; the stage-99 schedule "
     "master is restamped at the end of every run."

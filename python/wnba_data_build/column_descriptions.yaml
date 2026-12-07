@@ -291,3 +291,44 @@ last_event_date: >-
 as_of_date: >-
   Date of the latest counted attempt league-wide that season: the date the
   windows are current through.
+
+# --- Inside the Game (shot_quality, gravity; the hoopR-nba-stats-data twins) ---
+avg_shot_quality: >-
+  Mean expected field-goal percentage of the player's shot attempts (wnba.com's
+  shot quality model), all attempts; `_2pt` / `_3pt` split by shot value and
+  `avg_made_` / `avg_missed_` by result.
+min_shot_quality_on_make: Lowest shot quality among the player's made shots.
+fg_pct_above_expected: >-
+  Actual FG% minus the mean shot quality (expected FG%); positive = making more
+  than the shots' difficulty predicts. `fg3_pct_above_expected` for threes.
+avg_defender_pressure_score: Mean defender pressure score on the player's attempts.
+avg_rotation_degrees: Mean shooter rotation (degrees) on the player's attempts.
+games_played: Games the player appeared in, in this season type.
+avg_gravity_score: wnba.com's average gravity score (see `gravity_score`).
+gravity_score: >-
+  wnba.com gravity: how much defensive attention the player draws over her
+  tracked frames (`frames`); `avg_gravity_score` is wnba.com's average form (it
+  is not `gravity_score / frames`; wnba.com does not publish the definition).
+  The on/off ball x perimeter/interior columns split it by situation.
+fg2m_rank: >-
+  Meant as the rank of `fg2m` (1 = the highest), but wnba.com fills it with the
+  `fg2a` rank (equal to `fg2a_rank` on every 2025 row); rank `fg2m` yourself.
+fg2a_rank: Rank of `fg2a` among the endpoint's rows of the same season type, 1 = the highest value.
+avg_shot_quality_rank: Rank of `avg_shot_quality` among the endpoint's rows of the same season type, 1 = the highest value.
+avg_made_shot_quality_rank: Rank of `avg_made_shot_quality` among the endpoint's rows of the same season type, 1 = the highest value.
+avg_missed_shot_quality_rank: Rank of `avg_missed_shot_quality` among the endpoint's rows of the same season type, 1 = the highest value.
+min_shot_quality_on_make_rank: Rank of `min_shot_quality_on_make` among the endpoint's rows of the same season type, 1 = the LOWEST value.
+avg_shot_quality_2pt_rank: Rank of `avg_shot_quality_2pt` among the endpoint's rows of the same season type, 1 = the highest value.
+avg_made_shot_quality_2pt_rank: Rank of `avg_made_shot_quality_2pt` among the endpoint's rows of the same season type, 1 = the highest value.
+avg_missed_shot_quality_2pt_rank: Rank of `avg_missed_shot_quality_2pt` among the endpoint's rows of the same season type, 1 = the highest value.
+avg_shot_quality_3pt_rank: Rank of `avg_shot_quality_3pt` among the endpoint's rows of the same season type, 1 = the highest value.
+avg_made_shot_quality_3pt_rank: Rank of `avg_made_shot_quality_3pt` among the endpoint's rows of the same season type, 1 = the highest value.
+avg_missed_shot_quality_3pt_rank: Rank of `avg_missed_shot_quality_3pt` among the endpoint's rows of the same season type, 1 = the highest value.
+fg_pct_above_expected_rank: Rank of `fg_pct_above_expected` among the endpoint's rows of the same season type, 1 = the highest value.
+fg3_pct_above_expected_rank: Rank of `fg3_pct_above_expected` among the endpoint's rows of the same season type, 1 = the highest value.
+avg_defensive_hand_height_rank: Rank of `avg_defensive_hand_height` among the endpoint's rows of the same season type, 1 = the highest value.
+avg_defender_ball_distance_rank: Rank of `avg_defender_ball_distance` among the endpoint's rows of the same season type, 1 = the highest value.
+avg_shooter_speed_rank: Rank of `avg_shooter_speed` among the endpoint's rows of the same season type, 1 = the highest value.
+avg_rotation_degrees_rank: Rank of `avg_rotation_degrees` among the endpoint's rows of the same season type, 1 = the highest value.
+avg_defender_pressure_score_rank: Rank of `avg_defender_pressure_score` among the endpoint's rows of the same season type, 1 = the highest value.
+frames: Tracking frames the player's gravity is measured over.

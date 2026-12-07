@@ -58,6 +58,9 @@ _NEW_TAG_ENDPOINTS: dict[str, str] = {
     # Stages 16-17 (F3b-T3 / F4-T4): derived, no endpoint of their own.
     "wnba_stats_rolling_windows": "derived from wnba_stats_shots (sportsdataverse.analytics.rolling_windows)",
     "wnba_stats_metric_curves": "derived from wnba_stats_shots (sportsdataverse.analytics.metric_curves)",
+    # Stages 18-19: Inside the Game, one payload per season type.
+    "wnba_stats_shot_quality": "stats.wnba.com/shotqualityleaders",
+    "wnba_stats_gravity": "stats.wnba.com/gravityleaders",
     # playoffs_* derived from boxscorematchupsv3 (see matchups_cli)
     "wnba_stats_matchups": "stats.wnba.com/leagueseasonmatchups + boxscorematchupsv3",
 }
