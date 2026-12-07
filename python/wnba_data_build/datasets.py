@@ -211,7 +211,33 @@ DATASETS: tuple[Dataset, ...] = (
         f"WNBA Stats Metric Curves {_R}",
         level="derived",
     ),
+    # -- Inside the Game (stages 18-19) -------------------------------------------
+    #
+    # Flat `{params, <rows key>: [...]}` payloads, not resultSets: built by
+    # inside_the_game.py, `result_set` naming the rows key. Both answer HTTP 500
+    # for 2024 and earlier, hence the floor.
+    Dataset(
+        "shot_quality",
+        "shotqualityleaders",
+        "shots",
+        "shot_quality",
+        "wnba_stats_shot_quality",
+        f"WNBA Stats Shot Quality Leaders {_R}",
+        first_season=2025,
+    ),
+    Dataset(
+        "gravity",
+        "gravityleaders",
+        "leaders",
+        "gravity",
+        "wnba_stats_gravity",
+        f"WNBA Stats Gravity Leaders {_R}",
+        first_season=2025,
+    ),
 )
+
+#: The Inside the Game datasets (inside_the_game.py builds them).
+INSIDE_THE_GAME: tuple[str, ...] = ("shot_quality", "gravity")
 
 #: Reader-facing description per release tag: the body a tag is created with
 #: (``upload_artifacts(notes=)``) and the paragraph its generated dataset page
@@ -249,6 +275,32 @@ RELEASE_NOTES: dict[str, str] = {
         "the shots' own span (seasons are calendar years)."
     ),
 }
+
+_ITG = (
+    "From stats.wnba.com `{ep}` (LeagueID 10), {page}. "
+    "{grain} `season_type` is `regular-season` or `playoffs`. The endpoint filters to "
+    "qualified players server-side and no parameter lifts it ({cut} over 2025), so a "
+    "player missing here was below the bar, not untracked. Ids are stats.wnba.com ids "
+    "(`player_id` / `team_id` Int64). Span 2025-present; earlier seasons answer HTTP 500. "
+    "Columns and slugs match hoopR-nba-stats-data's `nba_stats_{tag}`."
+)
+RELEASE_NOTES["wnba_stats_shot_quality"] = _ITG.format(
+    ep="shotqualityleaders",
+    page="the WNBA twin of nba.com's Inside the Game shot difficulty page",
+    grain="One row per qualified shooter per season type: average shot quality (all, made, "
+    "missed; 2PT and 3PT), FG% above expected, defender distance, hand height and pressure, "
+    "with the league rank of each.",
+    cut="lowest qualified FGA 207",
+    tag="shot_quality",
+)
+RELEASE_NOTES["wnba_stats_gravity"] = _ITG.format(
+    ep="gravityleaders",
+    page="the WNBA twin of nba.com's Inside the Game gravity page",
+    grain="One row per qualified player per season type: gravity score overall and on/off "
+    "ball x perimeter/interior (frames, total and per-frame average).",
+    cut="lowest qualified GP 28 and 19.1 MPG",
+    tag="gravity",
+)
 
 BY_KEY: dict[str, Dataset] = {d.key: d for d in DATASETS}
 

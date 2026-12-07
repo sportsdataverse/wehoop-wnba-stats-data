@@ -123,6 +123,18 @@ built right after its first publish** (`python -m wnba_data_build.manifest build
 exits 1 on the manifest check and the daily processor skips that season's tree
 commit. No wehoop/sdv-py loader yet (`PKG_FUNCTION` unlisted).
 
+**Inside the Game is stages 18-19** (`shot_quality`, `gravity`): stats.wnba.com
+`shotqualityleaders` / `gravityleaders` (LeagueID 10), flat `{params, <rows>: [...]}`
+payloads read from `{endpoint}/{year}/{regular-season,playoffs}.json` and built by
+`wnba_data_build/inside_the_game.py`. It is the twin of hoopR-nba-stats-data's
+`reshape/inside_the_game.py`: same snake_case columns, `season_type` slugs and Int64
+ids, so sdv-db serves both leagues from one model -- change a name here only together
+with the NBA side and sdv-db. `first_season=2025` (2024 answers HTTP 500). Publishes to
+`wnba_stats_{shot_quality,gravity}` (`<key>_{Y}.parquet` + rds + csv); like
+`metric_curves`, each tag's manifest must be built right after its first publish
+(`python -m wnba_data_build.manifest build --tags wnba_stats_shot_quality
+wnba_stats_gravity --publish`). No loader yet (`PKG_FUNCTION` unlisted).
+
 **`matchups_cli` compiles `wnba_stats_matchups`** (`leagueseasonmatchups`, the
 player-vs-player season pair table; port of the NBA sibling's `matchups_cli`, same
 endpoint-prefixed asset names). Standalone like `leaguedash_cli`: builds into
@@ -221,7 +233,7 @@ README season range.
   `/mnt/sdv_repos/bin/stats_release_audit.py` flags a released parquet with no
   committed copy (NO-COMMIT).
 - 20 release tags on `sportsdataverse/sportsdataverse-data` (created by
-  `ops/init/0000_create_wehoop_releases_init.R`): `wnba_stats_{schedules,pbp,player_game_logs,rosters,player_season_stats,lineups,team_season_stats,standings,draft,shots,game_rosters,officials,coaches,team_boxscores,player_boxscores,possessions,game_lineups,rolling_windows,metric_curves,matchups}`.
+  `ops/init/0000_create_wehoop_releases_init.R`): `wnba_stats_{schedules,pbp,player_game_logs,rosters,player_season_stats,lineups,team_season_stats,standings,draft,shots,game_rosters,officials,coaches,team_boxscores,player_boxscores,possessions,game_lineups,rolling_windows,metric_curves,shot_quality,gravity,matchups}`.
   `possessions` and `game_lineups` are the Program V (D26d) cutover targets. **`run_v3_cutover.sh -x`
   uploads but never creates a tag** — `gh release upload` fails on a missing
   release, so run the init script first whenever the cutover gains a new target.
@@ -356,6 +368,8 @@ Upstream SDK: <https://github.com/sportsdataverse/wehoop> · ESPN sister: `wehoo
 | [`python/wnba_stats_15_shots_creation.py`](python/wnba_stats_15_shots_creation.py) | [`shots`](docs/datasets/shots.md) | [`wnba_stats_shots`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/wnba_stats_shots) | 2026-09-02 |
 | [`python/wnba_stats_16_rolling_windows_creation.py`](python/wnba_stats_16_rolling_windows_creation.py) | [`rolling_windows`](docs/datasets/rolling_windows.md) | [`wnba_stats_rolling_windows`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/wnba_stats_rolling_windows) | — |
 | [`python/wnba_stats_17_metric_curves_creation.py`](python/wnba_stats_17_metric_curves_creation.py) | [`metric_curves`](docs/datasets/metric_curves.md) | [`wnba_stats_metric_curves`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/wnba_stats_metric_curves) | — |
+| [`python/wnba_stats_18_shot_quality_creation.py`](python/wnba_stats_18_shot_quality_creation.py) | [`shot_quality`](docs/datasets/shot_quality.md) | [`wnba_stats_shot_quality`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/wnba_stats_shot_quality) | — |
+| [`python/wnba_stats_19_gravity_creation.py`](python/wnba_stats_19_gravity_creation.py) | [`gravity`](docs/datasets/gravity.md) | [`wnba_stats_gravity`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/wnba_stats_gravity) | — |
 | [`python/wnba_stats_99_schedule_master_creation.py`](python/wnba_stats_99_schedule_master_creation.py) | [`schedule_master`](docs/datasets/schedule_master.md) | `wnba_stats/wnba_stats_schedule_master.parquet` (committed) | — |
 | [`python/wnba_stats_99_schedule_master_creation.py`](python/wnba_stats_99_schedule_master_creation.py) | [`games_in_data_repo`](docs/datasets/games_in_data_repo.md) | `wnba_stats/wnba_stats_games_in_data_repo.parquet` (committed) | — |
 <!-- END GENERATED: datasets -->

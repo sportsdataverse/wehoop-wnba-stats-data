@@ -159,7 +159,7 @@ def test_stage_17_is_registered_everywhere():
         "derived",
         None,
     )
-    assert datasets.DATASETS[-1].key == "metric_curves", "stage numbers follow registry order"
+    assert datasets.DATASETS[-3].key == "metric_curves", "stage numbers follow registry order"
     notes = datasets.RELEASE_NOTES["wnba_stats_metric_curves"]
     for phrase in ("shot distance", "1997", "season_type_id", "id_source"):
         assert phrase in notes

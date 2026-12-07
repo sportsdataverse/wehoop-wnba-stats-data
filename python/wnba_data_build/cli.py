@@ -22,6 +22,8 @@ CLI is where that routing lives:
   from that season's ``shots`` -- the frame this run just built when ``shots`` is in
   the run (the daily processor), else the committed
   ``{--base}/shots/parquet/shots_{season}.parquet`` (a standalone backfill).
+* ``shot_quality`` / ``gravity`` -> :func:`~wnba_data_build.inside_the_game.build_inside_the_game`
+  (flat ``{params, rows}`` payloads, one per season type).
 
 Publish is controller-gated
 ---------------------------
@@ -41,7 +43,8 @@ from typing import Optional
 import polars as pl
 
 from . import build as _build
-from .datasets import BY_KEY, DATASETS, RELEASE_NOTES, Dataset
+from .datasets import BY_KEY, DATASETS, INSIDE_THE_GAME, RELEASE_NOTES, Dataset
+from .inside_the_game import build_inside_the_game
 from .io import write_release_formats
 from .manifest import check_tags
 from .publish import upload_artifacts
@@ -137,6 +140,8 @@ def build_dataset(
         return _build.build_boxscores(root, season, team_level=False)
     if dataset.key == "team_boxscores":
         return _build.build_boxscores(root, season, team_level=True)
+    if dataset.key in INSIDE_THE_GAME:
+        return build_inside_the_game(root, dataset, season)
     return _build.build(root, dataset, season)
 
 
