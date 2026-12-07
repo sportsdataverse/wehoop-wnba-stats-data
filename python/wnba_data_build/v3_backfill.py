@@ -382,7 +382,7 @@ def build_season(
             got = process_game(raw_root, gid)
             if got is None:
                 failed.append(gid)
-                _log(f"  season {season} game {gid} FAILED (engine returned no pbp)")
+                _log(f"  season {season} game {gid} FAILED (no pbp, or the engine or context step raised: see the warning above)")
                 continue
             # Stamp identity onto every frame before caching (process_season parity).
             pg = ProcessedGame(

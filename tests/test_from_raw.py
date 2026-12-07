@@ -97,6 +97,8 @@ def test_a_real_game_carries_the_possession_context() -> None:
     from wnba_data_build import raw
 
     gids = raw.available_games(REAL, "playbyplayv3", 2024)[:1]
+    if not gids:
+        pytest.skip("no 2024 play-by-play captured")
     pg = from_raw.process_game(REAL, gids[0])
     assert pg is not None
     pbp = pg.enhanced_pbp

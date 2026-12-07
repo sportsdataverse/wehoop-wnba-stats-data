@@ -101,6 +101,55 @@ shot_value: >-
 video_available: >-
   1 when the feed links video for the action/game row.
 
+# --- pbp possession context (sdv-py v3_possession_context) --------------------
+# On every row of the possession the engine built; a row joins its possession by
+# order_index in [start_order_index, end_order_index] (the pbp has no
+# possession_number). Null on a row in no possession (the opening jump ball).
+possession_start_type: >-
+  How the row's possession began: period_start, after_made_fg, after_made_ft
+  (not a technical or flagrant one), after_live_ball_turnover,
+  after_dead_ball_turnover, after_jump_ball, after_def_rebound (a miss a
+  player's rebound won) or after_other_dead_ball (a team rebound, the ball out
+  of bounds, or no hand-over). NOT the possessions dataset's column of the same
+  name, which carries the engine's OffMadeShot / OffMissedShot /
+  OffLiveBallTurnover / OffDeadball / OffTimeout.
+is_ato: >-
+  True on every row of a possession that begins after a team timeout (not an
+  official one) called between the hand-over and the possession's first
+  field-goal attempt, free throw or turnover.
+seconds_into_possession: >-
+  Period-clock seconds since the possession began (the hand-over, the period's
+  start, or a first-row rebound or held ball), Float64, never negative.
+is_putback: >-
+  True on an unassisted field-goal attempt at most 3 seconds after a live
+  offensive rebound in the same possession.
+is_and_one: >-
+  True on a made field goal fouled by the other team whose shooter's team then
+  shoots a lone regular free throw (1 of 1) within 5 seconds.
+ft_trip_id: >-
+  On free-throw rows, the trip (a run of one team's free throws, each within 5
+  seconds of the last), numbered 1, 2, ... in the game; null off free throws.
+ft_trip_kind: >-
+  The trip's kind on its free-throw rows: technical, flagrant, and_one,
+  away_from_play, shooting or bonus; null off free throws and when no foul
+  tells the kind.
+is_end_period_heave: >-
+  True on a field-goal attempt with 4 seconds or less left in the period that
+  comes from 40 feet or more; null on an attempt with no clock.
+is_clutch: >-
+  True in the last 5:00 of the fourth quarter (the second half through 2005)
+  or of an overtime, with the score within 5 points before the play.
+is_foul_to_give: >-
+  True on a non-shooting defensive foul (not a transition take or clear path)
+  that leaves the fouling team short of the penalty with a shot clock or less
+  left in the period: 24 seconds (30 in the halves era through 2005 once the
+  pin includes sdv-py #1593). The penalty is sdv-py's league rule, which
+  agrees with the text's own T# / PN counters.
+is_intentional_foul: >-
+  True on a non-shooting defensive foul by the team trailing by 1 to 10 points
+  in the last 60 seconds of the fourth quarter (the second half through 2005)
+  or of an overtime: the foul to stop the clock, not the officials' call.
+
 # --- schedules / game logs (leaguegamelog, mixed grain) -----------------------
 game_date: >-
   Game date as the source ships it (calendar date, US Eastern; a Date column

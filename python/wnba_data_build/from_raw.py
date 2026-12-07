@@ -140,7 +140,9 @@ def process_game(root: str | Path, game_id: str) -> ProcessedGame | None:
                 return None
             poss = wnba_possessions(gid)
             # possession context (start type, ATO, seconds in, putback, and-one, free-throw trips, heave,
-            # clutch, foul to give, intentional foul) on the engine's own possessions, as the NBA sibling does
+            # clutch, foul to give, intentional foul) on the engine's own possessions. Unlike the NBA sibling the
+            # pbp carries no possession_number: a row joins its possession by order_index in
+            # [start_order_index, end_order_index]
             pbp = v3_possession_context(pbp, poss)
             return ProcessedGame(gid, pbp, wnba_on_court(gid), poss)
         except Exception as exc:  # noqa: BLE001 - a game-local gap must not kill the season
