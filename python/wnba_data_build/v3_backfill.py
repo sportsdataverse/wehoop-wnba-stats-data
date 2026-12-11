@@ -46,6 +46,11 @@ from .from_raw import ProcessedGame, process_game
 
 FAMILIES = ("schedule", "play_by_play", "possessions", "lineups")
 
+#: The staged seasons' own schema, beside the sdv-py identity in the build stamp: bump it when this module
+#: changes what a season writes, so a season staged at the same sdv-py pin is rebuilt, not skipped.
+#: 1 = the canonical cross-league columns (NM-0064).
+SEASON_SCHEMA = 1
+
 #: ProcessedGame field backing each non-schedule family.
 _FRAME_OF = {
     "play_by_play": "enhanced_pbp",
@@ -103,7 +108,9 @@ def with_canonical_pbp_columns(pbp: pl.DataFrame) -> pl.DataFrame:
     if "order_index" not in pbp.columns:  # the empty-season placeholder frame
         return pbp
     # rechunk: a many-chunk season concat panics inside the canonical builder (polars, 2026-12-11)
-    return nba_pbp_canonical(pbp.rechunk())
+    out = nba_pbp_canonical(pbp.rechunk())
+    # the released columns keep their order (the builder re-derives some at the end); the new ones follow
+    return out.select(*pbp.columns, *(c for c in out.columns if c not in pbp.columns))
 
 
 def with_canonical_possession_columns(poss: pl.DataFrame, pbp: pl.DataFrame) -> pl.DataFrame:
@@ -124,7 +131,8 @@ def with_canonical_possession_columns(poss: pl.DataFrame, pbp: pl.DataFrame) -> 
         raise ValueError(
             f"game_id dtypes differ: possessions {poss.schema['game_id']} vs pbp {pbp.schema['game_id']}"
         )
-    return nba_possessions_canonical(poss.rechunk(), pbp.rechunk())
+    out = nba_possessions_canonical(poss.rechunk(), pbp.rechunk())
+    return out.select(*poss.columns, *(c for c in out.columns if c not in poss.columns))
 
 
 def repo_root_default() -> Path:
@@ -159,7 +167,8 @@ def season_done(staging: Union[str, Path], season: int, key: str) -> bool:
 
     The season's build stamp must record that same
     :func:`~wnba_data_build.cache_guard.cache_key`: a season staged by another
-    sportsdataverse-py (or before stamps existed) is not done. Nor is one whose
+    sportsdataverse-py (or before stamps existed) is not done, nor one staged under another
+    :data:`SEASON_SCHEMA` (this module's own output changed at the same pin). Nor is one whose
     stamp records a failed game: a plain re-run retries it (the per-game cache
     serves the games that built) instead of skipping the season and reporting the
     same failure again.
@@ -167,7 +176,7 @@ def season_done(staging: Union[str, Path], season: int, key: str) -> bool:
     if not all(p.exists() for p in season_paths(staging, season).values()):
         return False
     stamp = read_stamp(staging, season)
-    if stamp is None or stamp.get("cache_key") != key:
+    if stamp is None or stamp.get("cache_key") != key or stamp.get("season_schema") != SEASON_SCHEMA:
         return False
     return not int(stamp.get("games_failed") or 0)
 
@@ -491,6 +500,7 @@ def build_season(
         "games_with_lineups": games_with_lineups,
         "rows": rows,
         "cache_key": key,
+        "season_schema": SEASON_SCHEMA,
         "sdv_pinned": pinned,
         "cache_hits": hits,
         "cache_misses": misses,

@@ -84,7 +84,7 @@ def test_season_done_checkpoint(tmp_path: Path) -> None:
     # the parquets alone are not a checkpoint: the stamp must name this key
     assert not vb.season_done(staging, 2010, key)
     vb.stamp_path(staging, 2010).write_text(
-        json.dumps({"season": 2010, "cache_key": key}), encoding="utf-8"
+        json.dumps({"season": 2010, "cache_key": key, "season_schema": vb.SEASON_SCHEMA}), encoding="utf-8"
     )
     assert vb.season_done(staging, 2010, key)
     assert not vb.season_done(staging, 2010, "sdv-0.0.1-git-" + "b" * 40 + "-pv7")
@@ -98,7 +98,7 @@ def test_a_season_with_failed_games_is_retried_without_rebuild(
     staging.mkdir()
     for p in vb.season_paths(staging, 2010).values():
         p.touch()
-    stamp = {"season": 2010, "cache_key": cache_key(), "games_failed": 2}
+    stamp = {"season": 2010, "cache_key": cache_key(), "games_failed": 2, "season_schema": vb.SEASON_SCHEMA}
     vb.stamp_path(staging, 2010).write_text(json.dumps(stamp), encoding="utf-8")
     assert not vb.season_done(staging, 2010, cache_key())
     out = vb.build_season(raw_root, 2010, staging, tmp_path / "cache")
@@ -112,7 +112,7 @@ def test_build_season_skips_when_done(tmp_path: Path, raw_root: Path) -> None:
     for p in vb.season_paths(staging, 2010).values():
         p.touch()
     vb.stamp_path(staging, 2010).write_text(
-        json.dumps({"season": 2010, "cache_key": cache_key()}), encoding="utf-8"
+        json.dumps({"season": 2010, "cache_key": cache_key(), "season_schema": vb.SEASON_SCHEMA}), encoding="utf-8"
     )
     out = vb.build_season(raw_root, 2010, staging, tmp_path / "cache")
     assert out["status"] == "skipped"
@@ -191,7 +191,7 @@ def test_a_failed_rebuild_leaves_the_season_undone(
     for p in vb.season_paths(staging, 2025).values():
         pl.DataFrame({"game_id": ["1022500001"]}).write_parquet(p)
     vb.stamp_path(staging, 2025).write_text(
-        json.dumps({"season": 2025, "cache_key": cache_key()}), encoding="utf-8"
+        json.dumps({"season": 2025, "cache_key": cache_key(), "season_schema": vb.SEASON_SCHEMA}), encoding="utf-8"
     )
     assert vb.season_done(staging, 2025, cache_key())
 
@@ -352,3 +352,17 @@ def test_canonical_columns_skip_the_empty_season_placeholder() -> None:
     empty = pl.DataFrame({"game_id": pl.Series([], dtype=pl.Utf8)})
     assert vb.with_canonical_pbp_columns(empty).equals(empty)
     assert vb.with_canonical_possession_columns(empty, empty).equals(empty)
+
+
+def test_a_season_staged_under_another_schema_is_not_done(tmp_path: Path) -> None:
+    """Same sdv-py pin, older producer output (before SEASON_SCHEMA): rebuilt, not skipped."""
+    staging = tmp_path / "v3_staging"
+    staging.mkdir()
+    for p in vb.season_paths(staging, 2010).values():
+        p.touch()
+    key = cache_key()
+    vb.stamp_path(staging, 2010).write_text(json.dumps({"season": 2010, "cache_key": key}), encoding="utf-8")
+    assert not vb.season_done(staging, 2010, key)
+    stale = {"season": 2010, "cache_key": key, "season_schema": vb.SEASON_SCHEMA - 1}
+    vb.stamp_path(staging, 2010).write_text(json.dumps(stale), encoding="utf-8")
+    assert not vb.season_done(staging, 2010, key)
