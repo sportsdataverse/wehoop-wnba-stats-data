@@ -253,3 +253,102 @@ def test_main_exits_nonzero_when_a_game_failed(
     # A skipped season carries its stamp's failures through: still nonzero.
     summaries[2011] = {"games_failed": 3, "status": "skipped"}
     assert vb.main(["-s", "2011", "-e", "2011", *argv]) == 1
+
+
+# --- NM-0064: the NCAA release's names on the pbp and the possessions (sportsdataverse-py nba_*_canonical) ---
+
+_PBP_CANON = {
+    "home_team_id": pl.Int64,
+    "away_team_id": pl.Int64,
+    "home_score": pl.Int64,
+    "away_score": pl.Int64,
+    "turnover_type": pl.Utf8,
+    "assist_player_id": pl.Int64,
+    "is_paint": pl.Boolean,
+}
+_POSS_CANON = {
+    "home_team_id": pl.Int64,
+    "away_team_id": pl.Int64,
+    "is_home_offense": pl.Boolean,
+    "start_score_off": pl.Int64,
+    "start_score_def": pl.Int64,
+    "duration_seconds": pl.Float64,
+    "is_assisted": pl.Boolean,
+    "first_shot_type": pl.Utf8,
+    **{f"{side}_player_{n}_id": pl.Int64 for side in ("off", "def") for n in range(1, 6)},
+}
+
+
+def _committed_games(n: int) -> tuple[pl.DataFrame, pl.DataFrame]:
+    """The first *n* games of the committed 2025 play-by-play and possessions, without the columns under test."""
+    from sportsdataverse.nba import nba_possession_flags as flags
+
+    poss = pl.read_parquet(_TREE / "possessions" / "parquet" / "wnba_possessions_2025.parquet")
+    games = poss.select("game_id").unique().sort("game_id").head(n)
+    poss = poss.join(games, on="game_id", how="semi").drop(
+        *flags.POSSESSION_FLAGS_SCHEMA, *flags.TWO_FOR_ONE_SCHEMA, *_POSS_CANON, strict=False
+    )
+    pbp = pl.read_parquet(_TREE / "pbp" / "parquet" / "wnba_play_by_play_2025.parquet").join(
+        games, on="game_id", how="semi"
+    )
+    return pbp.drop(*_PBP_CANON, strict=False), poss
+
+
+def test_canonical_columns_on_the_committed_tree() -> None:
+    pbp, poss = _committed_games(10)
+    out = vb.with_canonical_pbp_columns(pbp)
+    # the committed 2025 tree predates the v3 descriptors (ft_number, ...), which the canonical step also derives;
+    # process_game output carries them, so a build adds only the seven canonical names
+    assert set(_PBP_CANON) <= set(out.columns)
+    assert out.select(pbp.columns).equals(pbp)
+    for col, dtype in _PBP_CANON.items():
+        assert out.schema[col] == dtype, col
+    # the running score is the release's text score, as Int64, carried through every row
+    last = out.group_by("game_id").agg(pl.col("home_score").last(), pl.col("score_home").last())
+    assert last["home_score"].null_count() == 0
+    assert (last["home_score"] == last["score_home"].cast(pl.Int64)).all()
+
+    flagged = vb.with_possession_flags(poss, pbp)
+    q = vb.with_canonical_possession_columns(flagged, pbp)
+    assert q.height == poss.height and q.select(flagged.columns).equals(flagged)
+    for col, dtype in _POSS_CANON.items():
+        assert q.schema[col] == dtype, col
+    assert q["is_home_offense"].null_count() == 0
+    assert q["off_player_1_id"].null_count() == 0
+
+
+def test_build_season_publishes_the_canonical_columns(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """build_season writes the canonical columns on the many-chunk season concat (one frame per game)."""
+    from wnba_data_build.from_raw import ProcessedGame
+
+    pbp, poss = _committed_games(3)
+    gids = pbp["game_id"].unique().sort().to_list()
+    sched = pl.DataFrame({"game_id": gids, "season": [2025] * len(gids)})
+    monkeypatch.setattr(vb, "schedule_from_gamelog", lambda *_a, **_k: sched)
+    monkeypatch.setattr(vb.raw, "available_games", lambda *_a, **_k: gids)
+
+    def fake_process_game(_root, gid):  # noqa: ANN001, ANN202
+        one = pl.col("game_id") == gid
+        return ProcessedGame(gid, pbp.filter(one), pl.DataFrame(), poss.filter(one))
+
+    monkeypatch.setattr(vb, "process_game", fake_process_game)
+    staging = tmp_path / "v3_staging"
+    out = vb.build_season(tmp_path / "raw", 2025, staging, tmp_path / "cache", rebuild=True)
+    assert out["status"] == "built"
+    paths = vb.season_paths(staging, 2025)
+    written_pbp = pl.read_parquet(paths["play_by_play"])
+    written_poss = pl.read_parquet(paths["possessions"])
+    assert written_pbp.height == pbp.height and written_poss.height == poss.height
+    for col, dtype in _PBP_CANON.items():
+        assert written_pbp.schema[col] == dtype, col
+    for col, dtype in _POSS_CANON.items():
+        assert written_poss.schema[col] == dtype, col
+    assert written_poss["is_home_offense"].null_count() == 0
+
+
+def test_canonical_columns_skip_the_empty_season_placeholder() -> None:
+    empty = pl.DataFrame({"game_id": pl.Series([], dtype=pl.Utf8)})
+    assert vb.with_canonical_pbp_columns(empty).equals(empty)
+    assert vb.with_canonical_possession_columns(empty, empty).equals(empty)
