@@ -133,14 +133,18 @@ fi
 
 # Persistent out dir, not scratch: the megas assemble from on-disk tables, so a
 # variant that fails today keeps yesterday's file instead of narrowing the mega.
-if "$PY" -m wnba_data_build.leaguedash_cli --seasons "$SEASON" \
-     --out build_out/leaguedash "${LD_MODE}"; then
+# --strict: no proxy pool = exit 1 before any stats.wnba.com call (a droplet never
+# goes direct); a skipped table = exit 3 AFTER the publish of what landed, so the
+# tree still takes those and the run fails loudly (it used to exit 0; NBA twin NM-0288).
+"$PY" -m wnba_data_build.leaguedash_cli --seasons "$SEASON" \
+  --out build_out/leaguedash "${LD_MODE}" --strict
+ld_rc=$?
+if [ "${ld_rc}" -eq 0 ] || [ "${ld_rc}" -eq 3 ]; then
   for src in build_out/leaguedash/wnba_stats_leaguedash/*_"${SEASON}".parquet; do
     tree_copy "$src" wnba_stats/leaguedash/parquet
   done
-else
-  rc=1
 fi
+[ "${ld_rc}" -eq 0 ] || rc=1
 
 if [ "${#TREE_PATHS[@]}" -gt 0 ]; then
   sdv_commit_push "WNBA Stats Data Update (Start: ${SEASON} End: ${SEASON})" \

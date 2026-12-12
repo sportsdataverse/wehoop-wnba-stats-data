@@ -52,6 +52,7 @@ def build(
     out: Path,
     *,
     client: Optional[LeagueDashClient] = None,
+    skipped: Optional[list[str]] = None,
 ) -> dict[str, int]:
     """Scrape the full cube into the release dir (+ megas).
 
@@ -59,7 +60,10 @@ def build(
     table and returns ``{"wnba_stats_leaguedash/<table>": rows}``. A
     variant-season that errors is skipped and logged (best-effort — one bad
     corner never sinks the run); megas assemble from whatever granular
-    frames landed.
+    frames landed. Each skipped ``<table>_<season>`` is appended to ``skipped``
+    when a list is passed -- an empty frame too, when an earlier run already
+    wrote that table for the season (data does not vanish mid-season; an empty
+    2xx is an outage that would otherwise read as success).
     """
     if client is None:
         client = LeagueDashClient(RoundRobin(load_proxies()), TokenBucket(n_hits=1))
@@ -76,9 +80,14 @@ def build(
                     season,
                     str(exc)[:120],
                 )
+                if skipped is not None:
+                    skipped.append(f"{v.table}_{season}")
                 continue
             if df.is_empty():
                 logger.info("leaguedash_empty table=%s season=%s", v.table, season)
+                # _write only ever writes non-empty frames, so a prior file had rows
+                if skipped is not None and (out / _TAG / f"{v.table}_{season}.parquet").exists():
+                    skipped.append(f"{v.table}_{season}")
                 continue
             frames[v.table] = df
             _write(out, v.table, season, df)
@@ -126,6 +135,12 @@ def _parser() -> argparse.ArgumentParser:
     ap.add_argument("--repo", default=_REPO, help="release repo")
     ap.add_argument("--publish", action="store_true", help="upload the league dir to its release")
     ap.add_argument("--dry-run", action="store_true", help="plan publish without uploading")
+    ap.add_argument(
+        "--strict",
+        action="store_true",
+        help="exit 1 without scraping when no proxy pool loads, and exit 3 after "
+        "publishing when any table was skipped (the droplet nightly)",
+    )
     return ap
 
 
@@ -134,7 +149,20 @@ def main(argv: Optional[list[str]] = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     args = _parser().parse_args(argv)
     out = Path(args.out)
-    written = build(args.seasons, out)
+    client = None
+    if args.strict:
+        # A droplet must never reach stats.wnba.com unproxied: with no pool every
+        # call would go direct and hang into a skip, so stop before the first one.
+        pool = load_proxies() or load_proxies()  # one retry: a vendor blip costs the night
+        if not pool:
+            print(
+                "ERROR: --strict and no proxy pool loaded "
+                "(PROXY_ENDPOINT/KEY/PKG unset or unreachable)"
+            )
+            return 1
+        client = LeagueDashClient(RoundRobin(pool), TokenBucket(n_hits=1))
+    skipped: list[str] = []
+    written = build(args.seasons, out, client=client, skipped=skipped)
     for key, rows in sorted(written.items()):
         print(f"{key}: {rows} rows")
     if (args.publish or args.dry_run) and (out / _TAG).exists():
@@ -154,6 +182,11 @@ def main(argv: Optional[list[str]] = None) -> int:
                     f"python -m wnba_data_build.manifest build --tags {_TAG} --publish"
                 )
                 return 1
+    if args.strict and skipped:
+        # What landed is published above (3, not 1, tells the nightly so); the skips
+        # still fail the run, so the cron alert fires instead of an exit 0 hiding them.
+        print(f"ERROR: {len(skipped)} table(s) skipped: {' '.join(skipped)}")
+        return 3
     return 0
 
 
