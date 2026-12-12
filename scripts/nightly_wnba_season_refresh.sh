@@ -21,7 +21,9 @@
 # this must run after the 09:00 stats-raw refresh AND the compile that refresh
 # dispatches -- hence the pull first. A failed game stops the run before the
 # cutover (the backfill exits 1), and a gate failure refuses the v3 publish; both
-# exit 1 (alerted), and leaguedash still runs. The daily's stage 99 then sets
+# exit 1 (alerted), and leaguedash still runs; a leaguedash table skipped on a
+# stats.wnba.com error fails the run too, after the rest publish (--strict, exit 3).
+# The daily's stage 99 then sets
 # in_pbp from the v3 file this run commits, on its next run.
 #
 #   bash scripts/nightly_wnba_season_refresh.sh            # current season

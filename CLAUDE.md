@@ -223,7 +223,8 @@ came back empty after an earlier run wrote it, = exit 3 after publishing what la
 so the cron alert fires; the nightly still copies the published files into the tree
 on 3. A variant stats.wnba.com retires mid-season alerts nightly until its
 `build_out/leaguedash/wnba_stats_leaguedash/<table>_<season>.*` files are deleted on
-the droplet or the variant is dropped from `variants()`). Until
+the droplet or the variant is dropped from `variants()`; a `-n` dry run writes there
+too, so it counts as an earlier run). Until
 2026-09-30 nothing did, and the 2026 `wnba_*` v3 assets plus `wnba_stats_leaguedash`
 sat frozen at Aug 12/13 while the season ran -- the v3 names are what sdv-py's
 `load_wnba_stats_{pbp,schedules,possessions,game_lineups}` read. It runs at 10:00

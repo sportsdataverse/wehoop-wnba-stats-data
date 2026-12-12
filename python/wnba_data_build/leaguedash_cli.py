@@ -181,6 +181,8 @@ def main(argv: Optional[list[str]] = None) -> int:
                     "assets uploaded, but the manifest is now stale. Refresh it with: "
                     f"python -m wnba_data_build.manifest build --tags {_TAG} --publish"
                 )
+                if args.strict and skipped:  # 1 wins, but the skips still show in the log
+                    print(f"ERROR: {len(skipped)} table(s) skipped: {' '.join(skipped)}")
                 return 1
     if args.strict and skipped:
         # What landed is published above (3, not 1, tells the nightly so); the skips

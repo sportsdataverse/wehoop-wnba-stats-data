@@ -263,3 +263,30 @@ def test_strict_refuses_to_scrape_without_a_proxy_pool(tmp_path, monkeypatch) ->
     monkeypatch.setattr(leaguedash_cli, "load_proxies", lambda: [])
     monkeypatch.setattr(leaguedash_cli, "build", no_build)
     assert leaguedash_cli.main(["--seasons", "2024", "--out", str(tmp_path), "--strict"]) == 1
+
+
+def test_strict_manifest_drift_is_1_and_still_names_the_skips(
+    tmp_path, monkeypatch, capsys
+) -> None:
+    from wnba_data_build import leaguedash_cli
+
+    _seed(tmp_path)
+    _, uploads = _strict_env(monkeypatch, _always_fail)
+    monkeypatch.setattr(leaguedash_cli, "check_tags", lambda *a, **k: ["stale"])
+    argv = ["--seasons", "2024", "--out", str(tmp_path), "--publish", "--strict"]
+    assert leaguedash_cli.main(argv) == 1  # drift: no tree copy until the manifest is fixed
+    assert uploads == [1]
+    out = capsys.readouterr().out
+    assert "MANIFEST DRIFT: stale" in out and "player_stats_base_2024" in out
+
+
+def test_strict_retries_the_pool_once(tmp_path, monkeypatch) -> None:
+    from wnba_data_build import leaguedash_cli
+
+    pool_calls, _ = _strict_env(monkeypatch, lambda m, f, k: pl.DataFrame())
+    answers = [[], _POOL]
+    monkeypatch.setattr(
+        leaguedash_cli, "load_proxies", lambda: pool_calls.append(1) or answers.pop(0)
+    )
+    assert leaguedash_cli.main(["--seasons", "2024", "--out", str(tmp_path), "--strict"]) == 0
+    assert pool_calls == [1, 1]
