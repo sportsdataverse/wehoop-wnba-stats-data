@@ -258,7 +258,7 @@ def test_strict_refuses_to_scrape_without_a_proxy_pool(tmp_path, monkeypatch) ->
     from wnba_data_build import leaguedash_cli
 
     def no_build(*a, **k):
-        raise AssertionError("scraped stats.nba.com with no proxy pool")
+        raise AssertionError("scraped stats.wnba.com with no proxy pool")
 
     monkeypatch.setattr(leaguedash_cli, "load_proxies", lambda: [])
     monkeypatch.setattr(leaguedash_cli, "build", no_build)

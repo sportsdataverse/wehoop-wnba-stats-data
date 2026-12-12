@@ -138,8 +138,8 @@ def _parser() -> argparse.ArgumentParser:
     ap.add_argument(
         "--strict",
         action="store_true",
-        help="exit 1 without scraping when no proxy pool loads, and exit 3 after "
-        "publishing when any table was skipped (the droplet nightly)",
+        help="exit 1 without scraping when no proxy pool loads, and exit 3 (after any "
+        "--publish) when a table was skipped (the droplet nightly)",
     )
     return ap
 
@@ -171,6 +171,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         )
         if result["failed"]:
             print(f"WARNING: {len(result['failed'])} file(s) failed to publish: {result['failed']}")
+            if args.strict and skipped:  # 1 wins, but the skips still show in the log
+                print(f"ERROR: {len(skipped)} table(s) skipped: {' '.join(skipped)}")
             return 1
         # Season assets do not carry the manifest with them -- see manifest.py.
         if args.publish and not args.dry_run:
