@@ -337,8 +337,8 @@ uv run python -m wnba_model_publish current-impact --seasons 2007:2026 --out out
 uv run python scripts/export_box_prior_models.py RUN_DIR --next 2027
 ```
 
-Weekly in season: `.github/workflows/weekly_wnba_current_impact.yml` (Tuesdays 18:00 UTC, May-October, owner OK
-2026-12-13, NM-0432) builds the current season, publishes it and commits its parquet to
+Daily in season: `.github/workflows/daily_wnba_current_impact.yml` (after each successful daily compile, May-October,
+owner OK 2026-12-13, NM-0432: "Update daily in season") builds the current season, publishes it and commits its parquet to
 `wnba_stats/current_impact/parquet`. A dispatch defaults to a dry run. Each new season needs its record in
 `models/box_prior_v2.json` (`export_box_prior_models.py ... --next YEAR`) before its first game; 2027 is in.
 
@@ -349,7 +349,7 @@ the identical command without it. Seasons build earliest-to-latest so
 multi-season priors (adj-RAPM / DARKO) flow forward — for a single-season
 refresh pass a few trailing seasons (e.g. `2021:2026`).
 
-Scheduled runs live on the DROPLET, not in CI: `scripts/nightly_wnba_impact.sh`
+`wnba_player_impact`'s scheduled runs live on the DROPLET, not in CI: `scripts/nightly_wnba_impact.sh`
 (cron `30 10 * 5-10 *` ET) builds the trailing window off the local raw store
 (publishing only the current season; the trailing seasons cost no live calls),
 lifting `PROXY_*` from `~/.Renviron` — which cron does not load and only R reads.
@@ -357,11 +357,13 @@ That placement is forced by the same caveat that keeps CI dispatch-only: the
 player-variant leaguegamelog call still goes live, and stats.wnba.com HANGS
 (never errors) on datacenter IPs. `.github/workflows/wnba_models.yml` stays
 workflow_dispatch-only with `dry_run` defaulting **true**, for backfills run
-from a residential IP.
+from a residential IP. `current-impact` is the exception: it makes no live call (the raw store, the committed
+possessions and `models/box_prior_v2.json` only), so it is scheduled in CI (`daily_wnba_current_impact.yml`).
 
 | Model | Artifact | Release tag | Training data | Fitting script | Cadence |
 |---|---|---|---|---|---|
 | `wnba_player_impact` (RAPM/adj-RAPM/SPM/BPM/DARKO/WAR) | `wnba_player_impact_{season}.parquet` + `*_card.json` | `wnba_player_impact` on `sportsdataverse-data` | 1997–2026 possessions + box logs (stats.wnba.com via the raw store) | `python/wnba_model_publish/builders.py` (`build_wnba_player_impact`) | nightly (droplet cron, current season); `wnba_models.yml` dispatch for backfills |
+| `wnba_current_impact` (box prior v2 + BB-D39 Kalman deviation, WNBA-fitted SDs; NM-0407) | `wnba_current_impact_{season}.parquet` (+ `.rds`, `.csv`) | `wnba_current_impact` on `sportsdataverse-data` | this repo's possessions + the raw store's leaguegamelog, playerindex, leaguedashplayerbiostats; box prior models `models/box_prior_v2.json` (sdv-py `tools/fit_box_prior_v2.py`) | `python/wnba_model_publish/current_impact.py` | daily in season, `daily_wnba_current_impact.yml` |
 
 ## Workflows & commits
 - `.github/workflows/daily_wnba_stats.yml` — `repository_dispatch` (`daily_wnba_stats`)
