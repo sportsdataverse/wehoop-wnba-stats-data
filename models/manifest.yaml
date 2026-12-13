@@ -28,6 +28,20 @@ suites:
         release_tag: wnba_current_impact
         wired_via: scripts/wnba_models.sh
         notes: "Not dispatched from CI. Offline (committed raw store + possessions; per-season box prior models in models/box_prior_v2.json). No schedule yet: run by hand."
+      shot_value:
+        stage: python/wnba_model_10_shot_value.py
+        wraps: wnba_model_publish shot-value
+        wraps_token: '"shot-value"'
+        release_tag: wnba_shot_value
+        wired_via: scripts/wnba_models.sh
+        notes: "Offline (committed wnba_stats/shots; zone model, league table rebuilt per season from the shots). No schedule yet: run by hand."
+      playtype_impact:
+        stage: python/wnba_model_11_playtype_impact.py
+        wraps: wnba_model_publish playtype-impact
+        wraps_token: '"playtype-impact"'
+        release_tag: wnba_playtype_impact
+        wired_via: scripts/wnba_models.sh
+        notes: "Offline (committed wnba_stats/matchups, 2023 on). Matchup dRAPM only: foul drawing and expected turnovers need a Synergy mix stats.wnba.com does not serve. No schedule yet: run by hand."
     # Per-engine pipelines (individualization directive 2026-09-01): parquet
     # handoffs under build_out/impact_engines/{season}/; stage 08 is the
     # consolidated build+publish (production CI path + schema authority).

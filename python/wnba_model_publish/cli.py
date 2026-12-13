@@ -31,6 +31,13 @@ from the committed possessions and raw store, and uploads it with ``--publish``:
     python -m wnba_model_publish current-impact --seasons 2007:2026 --out out/ci \\
         --raw-store-dir ../wehoop-wnba-stats-raw/wnba_stats/json [--publish | --dry-run]
 
+``shot-value`` (``wnba_shot_value``: expected points per shooter and team from the committed shots) and
+``playtype-impact`` (``wnba_playtype_impact``: matchup defensive RAPM from the committed matchups) build
+offline the same way and upload only with ``--publish``::
+
+    python -m wnba_model_publish shot-value --seasons 1997:2026 --out out/sv [--publish | --dry-run]
+    python -m wnba_model_publish playtype-impact --seasons 2023:2026 --out out/pt [--publish | --dry-run]
+
 ``upload`` publishes an already-built directory without recomputing
 anything; with ``--dry-run`` it is fully network-free (hermetic).
 """
@@ -61,6 +68,21 @@ _CURRENT_RELEASE_NOTES = (
     "only (box prior v2 plus a Kalman-filtered deviation; sportsdataverse wnba_current_impact). "
     "One parquet per season, one row per player per as-of date; Python-built by "
     "wehoop-wnba-stats-data/python/wnba_model_publish current-impact)."
+)
+
+_SHOT_VALUE_RELEASE_NOTES = (
+    "WNBA shot value: each regular-season field goal's expected points from its zone's league make rate "
+    "that season (sportsdataverse wnba_shot_value zone model; zones derived from the shot location), summed "
+    "per shooter (wnba_shot_value_players_{season}: points above expected, regressed talent, shot-selection "
+    "quality) and per team (wnba_shot_value_teams_{season}). Python-built by "
+    "wehoop-wnba-stats-data/python/wnba_model_publish shot-value."
+)
+
+_PLAYTYPE_RELEASE_NOTES = (
+    "WNBA playtype impact: matchup defensive RAPM per defender (wnba_playtype_impact_matchup_drapm_{season}, "
+    "sportsdataverse wnba_matchup_drapm on stats.wnba.com leagueseasonmatchups regular-season totals, "
+    "2023 on; points allowed per 100 matchup possessions vs the average defender, higher = better). "
+    "Python-built by wehoop-wnba-stats-data/python/wnba_model_publish playtype-impact."
 )
 
 
@@ -283,6 +305,30 @@ def build_parser() -> argparse.ArgumentParser:
     ci.add_argument("--publish", action="store_true", help="Upload the built seasons to --tag.")
     _add_repo_dry(ci)
 
+    sv = sub.add_parser(
+        "shot-value",
+        help="Build (+ upload) expected points per shooter and team, wnba_shot_value_{players,teams}_{season}.",
+    )
+    sv.add_argument("--seasons", required=True, type=_parse_seasons, help="Calendar seasons, 1997 or later.")
+    sv.add_argument("--out", required=True, help="Output directory.")
+    sv.add_argument("--shots-dir", default=None, help="Shots directory (default: this repo's wnba_stats/shots/parquet).")
+    sv.add_argument("--tag", default="wnba_shot_value", help="GitHub release tag.")
+    sv.add_argument("--publish", action="store_true", help="Upload the built seasons to --tag.")
+    _add_repo_dry(sv)
+
+    pt = sub.add_parser(
+        "playtype-impact",
+        help="Build (+ upload) matchup defensive RAPM, wnba_playtype_impact_matchup_drapm_{season}.",
+    )
+    pt.add_argument("--seasons", required=True, type=_parse_seasons, help="Calendar seasons, 2023 or later.")
+    pt.add_argument("--out", required=True, help="Output directory.")
+    pt.add_argument(
+        "--matchups-dir", default=None, help="Matchups directory (default: this repo's wnba_stats/matchups/parquet)."
+    )
+    pt.add_argument("--tag", default="wnba_playtype_impact", help="GitHub release tag.")
+    pt.add_argument("--publish", action="store_true", help="Upload the built seasons to --tag.")
+    _add_repo_dry(pt)
+
     up = sub.add_parser(
         "upload",
         help="Upload an already-built artifact directory to a release (no recompute; --dry-run is fully network-free).",
@@ -309,6 +355,28 @@ def _print_result(res: dict, repo: str, tag: str, dry_run: bool) -> None:
     failed = res.get("failed") or []
     failed_part = f" failed={len(failed)}" if failed else ""
     print(f"publish: uploaded={res['uploaded']} files={len(res['files'])}{failed_part} -> {repo}:{tag}{suffix}")
+
+
+def _publish_built(args, built: list[dict], prefix: str, notes: str) -> int:
+    """Upload a by-hand stage's built seasons (current-impact, shot-value, playtype-impact).
+
+    Nothing built exits 0; without ``--publish`` or ``--dry-run`` nothing is uploaded; an ``--out`` holding
+    another table's files for those seasons is refused (the uploader picks files by season and extension).
+    """
+    if not built:
+        print(f"{args.cmd}: no season built (no games yet); nothing to publish")
+        return 0
+    if not (args.publish or args.dry_run):
+        print(f"publish: skipped seasons={len(built)} -> {args.out} (pass --publish or --dry-run)")
+        return 0
+    seasons = [b["season"] for b in built]
+    exts = ("parquet", "rds", "csv")
+    stray = [f.name for f in plan_uploads(args.out, seasons=seasons, exts=exts) if not f.name.startswith(prefix)]
+    if stray:
+        raise SystemExit(f"{args.cmd}: {args.out} holds other tables' files {stray[:3]}; use an empty --out")
+    res = upload_artifacts(args.out, args.tag, args.repo, seasons=seasons, exts=exts, notes=notes, dry_run=args.dry_run)
+    _print_result(res, args.repo, args.tag, args.dry_run)
+    return 1 if res.get("failed") else 0
 
 
 def _resolve_proxy_provider(no_proxy: bool, raw_store_dir: str | None = None):
@@ -460,31 +528,19 @@ def main(argv=None) -> int:
             raw_store_dir=args.raw_store_dir,
             poss_dir=Path(args.poss_dir) if args.poss_dir else POSS_DIR,
         )
-        if not built:
-            print("current-impact: no season built (no games yet); nothing to publish")
-            return 0
-        if not (args.publish or args.dry_run):
-            print(f"publish: skipped seasons={len(built)} -> {args.out} (pass --publish or --dry-run)")
-            return 0
-        # the uploader picks files by season and extension: another table's files in --out would ride along
-        stray = [
-            f.name
-            for f in plan_uploads(args.out, seasons=[b["season"] for b in built], exts=("parquet", "rds", "csv"))
-            if not f.name.startswith("wnba_current_impact_")
-        ]
-        if stray:
-            raise SystemExit(f"current-impact: {args.out} holds other tables' files {stray[:3]}; use an empty --out")
-        res = upload_artifacts(
-            args.out,
-            args.tag,
-            args.repo,
-            seasons=[b["season"] for b in built],
-            exts=("parquet", "rds", "csv"),
-            notes=_CURRENT_RELEASE_NOTES,
-            dry_run=args.dry_run,
-        )
-        _print_result(res, args.repo, args.tag, args.dry_run)
-        return 1 if res.get("failed") else 0
+        return _publish_built(args, built, "wnba_current_impact_", _CURRENT_RELEASE_NOTES)
+    elif args.cmd == "shot-value":
+        from .shot_value import SHOTS_DIR, build_wnba_shot_value
+
+        shots_dir = Path(args.shots_dir) if args.shots_dir else SHOTS_DIR
+        built = build_wnba_shot_value(args.seasons, args.out, shots_dir=shots_dir)
+        return _publish_built(args, built, "wnba_shot_value_", _SHOT_VALUE_RELEASE_NOTES)
+    elif args.cmd == "playtype-impact":
+        from .playtype_impact import MATCHUPS_DIR, build_wnba_playtype_impact
+
+        matchups_dir = Path(args.matchups_dir) if args.matchups_dir else MATCHUPS_DIR
+        built = build_wnba_playtype_impact(args.seasons, args.out, matchups_dir=matchups_dir)
+        return _publish_built(args, built, "wnba_playtype_impact_", _PLAYTYPE_RELEASE_NOTES)
     elif args.cmd == "upload":
         res = upload_artifacts(
             args.artifacts_dir,
