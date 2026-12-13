@@ -8,7 +8,7 @@ name: WNBA Model Datasets
 # store. NO cron on purpose -- the build is long and rate-budgeted and
 # must never auto-fire; `dry_run` defaults to true so even a stray
 # dispatch publishes nothing. Stage 09 (`wnba_current_impact`) is not
-# dispatched from here: it runs by hand (scripts/wnba_models.sh 09).
+# dispatched from here: daily_wnba_current_impact.yml runs it in season.
 #
 # Known limitation: stats.wnba.com HANGS on datacenter IPs, so any call
 # the raw store cannot answer can stall a run from a GitHub runner (the
