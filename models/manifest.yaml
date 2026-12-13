@@ -21,6 +21,12 @@ suites:
         release_tag: wnba_player_impact
         wired_via: .github/workflows/wnba_models.yml
         notes: "Dispatch-only BY DESIGN (rate-budgeted; stats.wnba.com hangs on datacenter IPs — multi-season runs go residential)."
+      current_impact:
+        stage: python/wnba_model_09_current_impact.py
+        wraps: wnba_model_publish current-impact
+        wraps_token: '"current-impact"'
+        release_tag: wnba_current_impact
+        notes: "Offline (committed raw store + possessions; per-season box prior models in models/box_prior_v2.json). No schedule yet: run by hand."
     # Per-engine pipelines (individualization directive 2026-09-01): parquet
     # handoffs under build_out/impact_engines/{season}/; stage 08 is the
     # consolidated build+publish (production CI path + schema authority).

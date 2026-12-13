@@ -8,10 +8,10 @@ name: WNBA Model Datasets
 # must never auto-fire; `dry_run` defaults to true so even a stray
 # dispatch publishes nothing.
 #
-# Known limitation: the player-variant leaguegamelog call still goes
-# live (the raw store carries no {season_type}_p.json captures), and
-# stats.wnba.com HANGS on datacenter IPs -- so a run from a GitHub
-# runner can stall on that call. timeout-minutes caps the burn; for a
+# Known limitation: stats.wnba.com HANGS on datacenter IPs, so any call
+# the raw store cannot answer can stall a run from a GitHub runner (the
+# store now carries the {season_type}_p.json player logs, captured
+# by wehoop-wnba-stats-raw stage 10). timeout-minutes caps the burn; for a
 # multi-season backfill prefer scripts/leaguedash_backfill.sh-style
 # local runs from a residential IP.
 #

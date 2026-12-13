@@ -318,6 +318,21 @@ commits the merged card.
 Scale-gate exceptions are per (season, gate) in `gates.SCALE_BAND_EXCEPTIONS`, each with
 its evidence (2004 `sd_rapm`: a RidgeCV alpha near-tie, not a data gap).
 
+**`wnba_current_impact`** (NM-0407): the weekly current rating, the NBA's BB-D39 filter at SDs fit on
+WNBA seasons (`sportsdataverse.wnba.wnba_current_impact`) over the per-season box prior models in
+`models/box_prior_v2.json`. Offline: it reads the committed raw store and `wnba_stats/possessions`, and
+refuses a stale player log (one that ends before the team log). Only the newest season may lack
+possessions (not started: skipped); an earlier gap raises.
+
+```sh
+uv run python -m wnba_model_publish current-impact --seasons 2007:2026 --out out/ci \
+  --raw-store-dir "$SDV_PY_WNBA_RAW_JSON_DIR" --dry-run
+# Re-export the box prior models after a refit in sdv-py (the run dir of tools/fit_box_prior_v2.py):
+uv run python scripts/export_box_prior_models.py RUN_DIR --next 2027
+```
+
+No schedule yet: run it by hand.
+
 **Dry-run discipline:** there is no `--publish` flag — publishing is the
 *default*; `--dry-run` is the opt-out that plans the uploads without touching
 the release. Always run `--dry-run` first and inspect the plan, then rerun
