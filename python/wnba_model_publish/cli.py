@@ -74,14 +74,17 @@ _SHOT_VALUE_RELEASE_NOTES = (
     "WNBA shot value: each regular-season field goal's expected points from its zone's league make rate "
     "that season (sportsdataverse wnba_shot_value zone model; zones derived from the shot location), summed "
     "per shooter (wnba_shot_value_players_{season}: points above expected, regressed talent, shot-selection "
-    "quality) and per team (wnba_shot_value_teams_{season}). Python-built by "
-    "wehoop-wnba-stats-data/python/wnba_model_publish shot-value."
+    "quality) and per team (wnba_shot_value_teams_{season}), plus wnba_shot_value_card.json. talent_pct uses "
+    "sdv-py's unfitted k=60 placeholder shrinkage for the WNBA; point estimates only, no standard errors. "
+    "Python-built by wehoop-wnba-stats-data/python/wnba_model_publish shot-value."
 )
 
 _PLAYTYPE_RELEASE_NOTES = (
     "WNBA playtype impact: matchup defensive RAPM per defender (wnba_playtype_impact_matchup_drapm_{season}, "
     "sportsdataverse wnba_matchup_drapm on stats.wnba.com leagueseasonmatchups regular-season totals, "
-    "2023 on; points allowed per 100 matchup possessions vs the average defender, higher = better). "
+    "2023 on; points allowed per 100 matchup possessions vs the average defender, higher = better; no "
+    "standard error), plus wnba_playtype_impact_card.json. Foul drawing and expected turnovers are not built "
+    "for the WNBA: both need a Synergy play-type mix, and stats.wnba.com synergyplaytypes returns 0 rows. "
     "Python-built by wehoop-wnba-stats-data/python/wnba_model_publish playtype-impact."
 )
 
@@ -314,6 +317,11 @@ def build_parser() -> argparse.ArgumentParser:
     sv.add_argument("--shots-dir", default=None, help="Shots directory (default: this repo's wnba_stats/shots/parquet).")
     sv.add_argument("--tag", default="wnba_shot_value", help="GitHub release tag.")
     sv.add_argument("--publish", action="store_true", help="Upload the built seasons to --tag.")
+    sv.add_argument(
+        "--allow-partial",
+        action="store_true",
+        help="The newest season is in progress: its row floor waits until July 1, then scales with games played.",
+    )
     _add_repo_dry(sv)
 
     pt = sub.add_parser(
@@ -327,6 +335,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     pt.add_argument("--tag", default="wnba_playtype_impact", help="GitHub release tag.")
     pt.add_argument("--publish", action="store_true", help="Upload the built seasons to --tag.")
+    pt.add_argument(
+        "--allow-partial",
+        action="store_true",
+        help="The newest season is in progress: its row floor waits until July 1, then scales with games played.",
+    )
     _add_repo_dry(pt)
 
     up = sub.add_parser(
@@ -357,11 +370,13 @@ def _print_result(res: dict, repo: str, tag: str, dry_run: bool) -> None:
     print(f"publish: uploaded={res['uploaded']} files={len(res['files'])}{failed_part} -> {repo}:{tag}{suffix}")
 
 
-def _publish_built(args, built: list[dict], prefix: str, notes: str) -> int:
+def _publish_built(args, built: list[dict], prefix: str, notes: str, card: Path | None = None) -> int:
     """Upload a by-hand stage's built seasons (current-impact, shot-value, playtype-impact).
 
     Nothing built exits 0; without ``--publish`` or ``--dry-run`` nothing is uploaded; an ``--out`` holding
     another table's files for those seasons is refused (the uploader picks files by season and extension).
+    A model *card* is merged onto the release's (``--publish`` only; a dry run stays offline) and uploaded
+    only after every data file uploaded cleanly: it describes the seasons on the release.
     """
     if not built:
         print(f"{args.cmd}: no season built (no games yet); nothing to publish")
@@ -374,9 +389,24 @@ def _publish_built(args, built: list[dict], prefix: str, notes: str) -> int:
     stray = [f.name for f in plan_uploads(args.out, seasons=seasons, exts=exts) if not f.name.startswith(prefix)]
     if stray:
         raise SystemExit(f"{args.cmd}: {args.out} holds other tables' files {stray[:3]}; use an empty --out")
+    if card is not None and not args.dry_run:
+        from .builders import published_model_card
+        from .stages import merge_card
+
+        merge_card(card, published_model_card(args.repo, args.tag, card_name=card.name))
     res = upload_artifacts(args.out, args.tag, args.repo, seasons=seasons, exts=exts, notes=notes, dry_run=args.dry_run)
     _print_result(res, args.repo, args.tag, args.dry_run)
-    return 1 if res.get("failed") else 0
+    if res.get("failed"):
+        if card is not None:
+            print(f"publish: {len(res['failed'])} data uploads failed; {card.name} not uploaded")
+        return 1
+    if card is not None:
+        card_res = upload_artifacts(
+            args.out, args.tag, args.repo, pattern=card.name, notes=notes, dry_run=args.dry_run
+        )
+        _print_result(card_res, args.repo, args.tag, args.dry_run)
+        return 1 if card_res.get("failed") else 0
+    return 0
 
 
 def _resolve_proxy_provider(no_proxy: bool, raw_store_dir: str | None = None):
@@ -530,17 +560,25 @@ def main(argv=None) -> int:
         )
         return _publish_built(args, built, "wnba_current_impact_", _CURRENT_RELEASE_NOTES)
     elif args.cmd == "shot-value":
-        from .shot_value import SHOTS_DIR, build_wnba_shot_value
+        from .shot_value import CARD, DATASET, SHOTS_DIR, build_wnba_shot_value
+        from .stages import write_card
 
         shots_dir = Path(args.shots_dir) if args.shots_dir else SHOTS_DIR
-        built = build_wnba_shot_value(args.seasons, args.out, shots_dir=shots_dir)
-        return _publish_built(args, built, "wnba_shot_value_", _SHOT_VALUE_RELEASE_NOTES)
+        built = build_wnba_shot_value(
+            args.seasons, args.out, shots_dir=shots_dir, allow_partial=args.allow_partial
+        )
+        card = write_card(DATASET, Path(args.out), built, CARD) if built else None
+        return _publish_built(args, built, f"{DATASET}_", _SHOT_VALUE_RELEASE_NOTES, card)
     elif args.cmd == "playtype-impact":
-        from .playtype_impact import MATCHUPS_DIR, build_wnba_playtype_impact
+        from .playtype_impact import CARD, DATASET, MATCHUPS_DIR, build_wnba_playtype_impact
+        from .stages import write_card
 
         matchups_dir = Path(args.matchups_dir) if args.matchups_dir else MATCHUPS_DIR
-        built = build_wnba_playtype_impact(args.seasons, args.out, matchups_dir=matchups_dir)
-        return _publish_built(args, built, "wnba_playtype_impact_", _PLAYTYPE_RELEASE_NOTES)
+        built = build_wnba_playtype_impact(
+            args.seasons, args.out, matchups_dir=matchups_dir, allow_partial=args.allow_partial
+        )
+        card = write_card(DATASET, Path(args.out), built, CARD) if built else None
+        return _publish_built(args, built, f"{DATASET}_", _PLAYTYPE_RELEASE_NOTES, card)
     elif args.cmd == "upload":
         res = upload_artifacts(
             args.artifacts_dir,

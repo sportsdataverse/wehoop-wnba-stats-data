@@ -5,53 +5,77 @@ Each regular-season field goal in this repo's committed ``wnba_stats/shots/parqu
 ``sportsdataverse.wnba.wnba_shot_value.score_shot_xpoints`` (the WNBA has no location booster: it failed the
 walk-forward gates, so every shot takes its zone's make rate). The make rates are the season's own
 ``LeagueAverages``-shaped table, built from the same shots, so the league's expected FG% equals its observed
-FG% by construction and a shooter's ``points_above_expected`` is relative to her own season.
+FG% by construction (checked to 1e-9 before writing) and a shooter's ``points_above_expected`` is relative to
+her own season.
 
 The release has no zone columns: :func:`zone_triple` derives ``shot_zone_basic`` / ``_area`` / ``_range``
 from ``x_legacy`` / ``y_legacy`` (tenths of a foot from the hoop, ``y`` toward half court) and the play's
 ``shot_value``. Its boundaries were fitted to stats.wnba.com's own ``shotchartleaguewide`` cell counts
 (wehoop-wnba-stats-raw, 1997-2026; checked 2026-12-13): the feed's zones do not follow the three-point arc's
 eras (19'9" to 2003, 20'6.25" to 2012, 22'1.75" since 2013), one fixed set of polygons fits every season, and
-the arc itself is not needed because ``shot_value`` says which shots are threes. Counted per cell against
-the feed (all games), 0.9-1.8% of a season's shots fall in another cell since 2001 (2.5-3.9% in 1997-2000).
+the arc itself is not needed because ``shot_value`` says which shots are threes. The agreement is measured by
+``tests/test_shot_value_playtype.py::test_zone_triple_matches_the_feeds_own_cells`` on a pre-2011 and a
+modern fixture season (2008, 2024).
 
-Before 2011 about a fifth of the shots carry no location (``x_legacy == y_legacy == 0``); the feed files them
-in the restricted area. Here they form their own ``Unlocated`` cell per shot value, so an unlocated jumper
-is not scored as a layup.
+Through 2010 about a fifth of the shots carry no location (``x_legacy == y_legacy == 0``); the feed files the
+unlocated twos in its restricted-area cell. Here they form their own ``Unlocated`` cell per shot value, so an
+unlocated jumper is not scored as a layup. From 2011 every shot is located and ``(0, 0)`` is a real spot.
 
 Two tables per season (parquet, rds, csv): ``wnba_shot_value_players_{season}`` (one row per shooter: sdv-py
 ``shooter_talent`` and ``shot_selection_quality`` at ``min_attempts=1``) and ``wnba_shot_value_teams_{season}``
-(one row per team, its own shots).
+(one row per team, its own shots), plus the model card ``wnba_shot_value_card.json``.
 """
 
 from __future__ import annotations
 
-import datetime as dt
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 import polars as pl
-from sportsdataverse._rds import write_rds
 from sportsdataverse.wnba.wnba_shot_value import (
     score_shot_xpoints,
     shooter_talent,
     shot_selection_quality,
 )
-from wnba_data_build.io import RDS_CLASS
 
-REPO = Path(__file__).resolve().parents[2]
+from .stages import REPO, RS_PREFIX, build_stage, same_id_dtype, sha256
+
 SHOTS_DIR = REPO / "wnba_stats" / "shots" / "parquet"
-SCHEDULE = REPO / "wnba_stats" / "wnba_stats_schedule_master.parquet"
+DATASET = "wnba_shot_value"
 
 #: The first season with shots (the league's first).
 SHOT_VALUE_START = 1997
 #: A season's players table must list at least this many shooters, else it is not written. Observed minimum
-#: over 1997-2026 on 2026-12-13: 96 (1997, eight teams); a full modern season lists 150-240.
+#: over 1997-2026 on 2026-12-13: 96 (1997, eight teams); a full modern season lists 150-240. A floor is a
+#: regression detector: never lower it to make a build pass; a re-derivation records the new observation here.
 MIN_SHOOTERS = 80
-#: The newest season's floor is not checked in its first EARLY_DAYS days (its first games list fewer shooters).
-EARLY_DAYS = 14
-#: Regular-season game ids (league 10, season type 2).
-RS_PREFIX = "102"
+#: Observed FG% must equal expected FG% to this tolerance (it does by construction; 1.1e-16 over 1997-2026).
+FG_TOLERANCE = 1e-9
+#: The last season with unlocated shots at (0, 0) (19-30% a season 1997-2010, none since).
+LAST_UNLOCATED_SEASON = 2010
+
+CARD = {
+    "model": "sportsdataverse (sdv-py) wnba_shot_value zone model: score_shot_xpoints, shooter_talent, "
+    "shot_selection_quality",
+    "inputs": "wehoop-wnba-stats-data wnba_stats/shots/parquet/shots_{season}.parquet (the wnba_stats_shots "
+    "release source), regular season; games are the shots' distinct regular-season game ids",
+    "row_floor": {"wnba_shot_value_players": MIN_SHOOTERS},
+    "caveats": [
+        "Zone model only: the WNBA has no location booster (it failed sdv-py's walk-forward gates). Each "
+        "shot's make chance is its zone's league make rate that season, from the same shots, so league "
+        "expected FG% equals observed FG% by construction.",
+        "Zones are derived from x_legacy / y_legacy (shot_value.zone_triple), fitted to stats.wnba.com's "
+        "shotchartleaguewide cell counts: 0.9-1.8% of a season's shots fall in another cell since 2001, "
+        "2.5-4.0% in 1997-2000 (whose shot files also hold more shots than the feed's table); scripts/check_shot_zones.py prints the per-season share.",
+        "Through 2010 about a fifth of the shots have no location (0, 0); they form an Unlocated cell per "
+        "shot value instead of the feed's restricted area.",
+        "talent_pct uses sdv-py's unfitted k=60 placeholder shrinkage for the WNBA (not fitted on WNBA data).",
+        "Point estimates only: talent_pct, raw_above_pct, points_above_expected and selection_quality ship "
+        "without standard errors.",
+        "Regular season only (game_id prefix 102); the few plays a season naming no team or shooter are "
+        "dropped. Players carry ids only (the shots name surnames).",
+    ],
+}
 
 ZONE_KEYS = ["shot_zone_basic", "shot_zone_area", "shot_zone_range"]
 UNLOCATED = "Unlocated"
@@ -66,10 +90,10 @@ THREE_LONG_FT = 23.5  # an above-the-break three from here out is "24+ ft." (clo
 CORNER_LONG_FT = 22.0  # the same for a corner three
 
 
-def zone_triple(shots: pl.DataFrame) -> pl.DataFrame:
+def zone_triple(shots: pl.DataFrame, season: int) -> pl.DataFrame:
     """``shots`` plus the stats feed's three zone keys, derived from ``x_legacy``, ``y_legacy``, ``shot_value``.
 
-    A shot at ``(0, 0)`` or with no location is ``Unlocated`` in all three keys but the range, which carries
+    A shot with no location, or at ``(0, 0)`` through :data:`LAST_UNLOCATED_SEASON`, is ``Unlocated`` in all three keys but the range, which carries
     its value (``"2PT"`` / ``"3PT"``) so the two never share a make rate.
     """
     x, y = pl.col("x_legacy").cast(pl.Float64), pl.col("y_legacy").cast(pl.Float64)
@@ -128,7 +152,9 @@ def zone_triple(shots: pl.DataFrame) -> pl.DataFrame:
         .then(pl.lit("16-24 ft."))
         .otherwise(pl.lit("24+ ft."))
     )
-    unlocated = x.is_null() | y.is_null() | ((x == 0) & (y == 0))
+    unlocated = x.is_null() | y.is_null()
+    if season <= LAST_UNLOCATED_SEASON:  # (0, 0) was the feed's no-location value
+        unlocated = unlocated | ((x == 0) & (y == 0))
     value = pl.when(three).then(pl.lit("3PT")).otherwise(pl.lit("2PT"))
     return shots.with_columns(
         pl.when(unlocated).then(pl.lit(UNLOCATED)).otherwise(basic).alias("shot_zone_basic"),
@@ -146,7 +172,12 @@ def regular_shots(season: int, shots_dir: Path) -> Optional[pl.DataFrame]:
     f = Path(shots_dir) / f"shots_{season}.parquet"
     if not f.exists():
         return None
-    s = pl.read_parquet(f).select(
+    return prepare_shots(pl.read_parquet(f), season)
+
+
+def prepare_shots(raw: pl.DataFrame, season: int) -> pl.DataFrame:
+    """Regular-season, attributable field goals of a ``shots_{season}`` frame, typed and zoned."""
+    s = raw.select(
         pl.col("game_id").cast(pl.Utf8),
         pl.col("team_id").cast(pl.Int64),
         "team_tricode",
@@ -155,8 +186,7 @@ def regular_shots(season: int, shots_dir: Path) -> Optional[pl.DataFrame]:
         "shot_result",
         "x_legacy",
         "y_legacy",
-    )
-    s = s.filter(
+    ).filter(
         pl.col("game_id").str.starts_with(RS_PREFIX),
         pl.col("shot_value").is_in([2, 3]),
         # a handful of plays a season (often one) name no shooter or team (team_id 0): not attributable
@@ -168,7 +198,8 @@ def regular_shots(season: int, shots_dir: Path) -> Optional[pl.DataFrame]:
             pl.lit(season, pl.Int64).alias("season"),
             pl.format("{}PT Field Goal", pl.col("shot_value")).alias("shot_type"),
             (pl.col("shot_result") == "Made").cast(pl.Int64).alias("shot_made_flag"),
-        ).drop("shot_result")
+        ).drop("shot_result"),
+        season,
     )
 
 
@@ -185,10 +216,15 @@ def league_averages(shots: pl.DataFrame) -> pl.DataFrame:
     )
 
 
-def score_season(shots: pl.DataFrame) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
+def score_season(
+    shots: pl.DataFrame,
+) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
     """``(scored, players, teams)`` for one season's zoned regular-season shots."""
     season = shots["season"].first()
     scored = score_shot_xpoints(shots, league_averages(shots))
+    missing = scored["base_fg_pct"].null_count()
+    if missing:
+        raise ValueError(f"season {season}: {missing} shots have no zone make rate; not written")
     sums = [
         pl.len().cast(pl.Int64).alias("fga"),
         pl.col("shot_made_flag").sum().cast(pl.Int64).alias("fgm"),
@@ -198,11 +234,15 @@ def score_season(shots: pl.DataFrame) -> tuple[pl.DataFrame, pl.DataFrame, pl.Da
     talent = shooter_talent(scored, min_attempts=1)
     selection = shot_selection_quality(scored, min_attempts=1).drop("n_att")
     totals = scored.group_by("player_id").agg(*sums)
-    for f in (talent, selection):
-        assert totals.schema["player_id"] == f.schema["player_id"]  # one id dtype at the join
+    same_id_dtype(totals, talent, selection, key="player_id")
     players = (
-        totals.join(talent.drop("n_att", "actual_makes"), on="player_id", how="left")
-        .join(selection, on="player_id", how="left")
+        totals.join(
+            talent.drop("n_att", "actual_makes"),
+            on="player_id",
+            how="left",
+            validate="1:1",
+        )
+        .join(selection, on="player_id", how="left", validate="1:1")
         .select(pl.lit(season, pl.Int64).alias("season"), pl.all())
         .sort("player_id")
     )
@@ -221,97 +261,70 @@ def score_season(shots: pl.DataFrame) -> tuple[pl.DataFrame, pl.DataFrame, pl.Da
     return scored, players, teams
 
 
-def season_start(season: int, schedule: Path = SCHEDULE) -> Optional[dt.date]:
-    """The season's first regular-season game date in the committed schedule master, or None."""
-    if not Path(schedule).exists():
+def shot_value_season(
+    season: int, shots_dir: Path
+) -> Optional[tuple[dict[str, pl.DataFrame], dict[str, Any]]]:
+    """One season's tables and model-card numbers (``None``: no shots file)."""
+    shots = regular_shots(season, shots_dir)
+    if shots is None or shots.height == 0:
         return None
-    return (
-        pl.scan_parquet(schedule)
-        .filter(
-            pl.col("season").cast(pl.Utf8) == str(season),
-            pl.col("game_id").str.starts_with(RS_PREFIX),
+    scored, players, teams = score_season(shots)
+    n = scored.height
+    fg, xfg = scored["shot_made_flag"].sum() / n, scored["base_fg_pct"].sum() / n
+    if abs(fg - xfg) > FG_TOLERANCE:
+        raise ValueError(
+            f"season {season}: observed FG% {fg:.6f} vs expected {xfg:.6f}; not written"
         )
-        .select(pl.col("game_date").min())
-        .collect()
-        .item()
+    meta = {
+        "games": scored["game_id"].n_unique(),
+        "shots": n,
+        "teams": teams.height,
+        "unlocated_shots": int((scored["shot_zone_basic"] == UNLOCATED).sum()),
+        "fg_pct": fg,
+        "xfg_pct": xfg,
+        "points": float(scored["actual_points"].sum()),
+        "xpoints": float(scored["xpoints"].sum()),
+        "inputs": {f"shots_{season}.parquet": sha256(Path(shots_dir) / f"shots_{season}.parquet")},
+    }
+    print(
+        f"shot-value: season={season} shots={n:,} shooters={players.height} teams={teams.height} "
+        f"fg%={fg:.5f} xfg%={xfg:.5f} pts={meta['points']:.0f} xpts={meta['xpoints']:.1f}",
+        flush=True,
     )
-
-
-def _today() -> dt.date:
-    return dt.date.today()
-
-
-def is_early(season: int, newest: int) -> bool:
-    """The newest season in its first :data:`EARLY_DAYS` days (its floor is not checked yet)."""
-    start = season_start(season)
-    return season == newest and start is not None and 0 <= (_today() - start).days < EARLY_DAYS
-
-
-def write_table(f: pl.DataFrame, path: Path) -> None:
-    """``path`` (parquet) plus its ``.csv`` and ``.rds`` siblings."""
-    f.write_parquet(path)
-    f.write_csv(path.with_suffix(".csv"))
-    write_rds(f, path.with_suffix(".rds"), cls=list(RDS_CLASS))
+    return {
+        f"{DATASET}_players_{season}": players,
+        f"{DATASET}_teams_{season}": teams,
+    }, meta
 
 
 def build_wnba_shot_value(
-    seasons: list[int], out_dir, *, shots_dir: Path = SHOTS_DIR
+    seasons: list[int],
+    out_dir,
+    *,
+    shots_dir: Path = SHOTS_DIR,
+    allow_partial: bool = False,
 ) -> list[dict]:
     """Write ``wnba_shot_value_{players,teams}_{season}`` (parquet, csv, rds) for each season.
 
     Args:
         seasons: Calendar seasons, :data:`SHOT_VALUE_START` or later.
         out_dir: Output directory.
-        shots_dir: The committed shots directory. Only the newest season may lack regular-season shots (no
-            file, or no rows: not started); it is then not written. An earlier gap raises ``ValueError``.
+        shots_dir: The committed shots directory.
+        allow_partial: The newest season is in progress (its floor waits, see :mod:`.stages`).
 
     Returns:
-        ``[{"season", "rows", "paths", "fg_pct", "xfg_pct", "points", "xpoints"}]`` per season written
-        (``rows``: the players table's).
+        One model-card row per season written (``rows``, ``games``, ``fg_pct``, ``xfg_pct``, ...).
     """
-    want = sorted(seasons)
-    if not want:
+    if not seasons:
         return []
-    if want[0] < SHOT_VALUE_START:
-        raise ValueError(f"seasons start at {want[0]}; shots start in {SHOT_VALUE_START}")
-    out_dir = Path(out_dir)
-    results = []
-    for s in want:
-        shots = regular_shots(s, shots_dir)
-        if shots is None or shots.height == 0:
-            if s == want[-1]:
-                print(
-                    f"shot-value: season={s} has no regular-season shots yet; not written",
-                    flush=True,
-                )
-                continue
-            raise ValueError(f"season {s} has no regular-season shots in {shots_dir}")
-        scored, players, teams = score_season(shots)
-        if players.height < MIN_SHOOTERS and not is_early(s, want[-1]):
-            raise ValueError(
-                f"season {s}: {players.height} shooters, under {MIN_SHOOTERS}; not written"
-            )
-        out_dir.mkdir(parents=True, exist_ok=True)
-        paths = []
-        for name, f in (("players", players), ("teams", teams)):
-            path = out_dir / f"wnba_shot_value_{name}_{s}.parquet"
-            write_table(f, path)
-            paths.append(str(path))
-        n = scored.height
-        res = {
-            "season": s,
-            "rows": players.height,
-            "paths": paths,
-            "fg_pct": scored["shot_made_flag"].sum() / n,
-            "xfg_pct": scored["base_fg_pct"].sum() / n,
-            "points": scored["actual_points"].sum(),
-            "xpoints": scored["xpoints"].sum(),
-        }
-        results.append(res)
-        print(
-            f"shot-value: season={s} shots={n:,} shooters={players.height} teams={teams.height} "
-            f"fg%={res['fg_pct']:.5f} xfg%={res['xfg_pct']:.5f} pts={res['points']:.0f} "
-            f"xpts={res['xpoints']:.1f} -> {out_dir}",
-            flush=True,
-        )
-    return results
+    if min(seasons) < SHOT_VALUE_START:
+        raise ValueError(f"seasons start at {min(seasons)}; shots start in {SHOT_VALUE_START}")
+    return build_stage(
+        "shot-value",
+        seasons,
+        Path(out_dir),
+        lambda s: shot_value_season(s, shots_dir),
+        floor_table=f"{DATASET}_players",
+        floor=MIN_SHOOTERS,
+        allow_partial=allow_partial,
+    )

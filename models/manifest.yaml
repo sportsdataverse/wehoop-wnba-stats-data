@@ -41,7 +41,7 @@ suites:
         wraps_token: '"playtype-impact"'
         release_tag: wnba_playtype_impact
         wired_via: scripts/wnba_models.sh
-        notes: "Offline (committed wnba_stats/matchups, 2023 on). Matchup dRAPM only: foul drawing and expected turnovers need a Synergy mix stats.wnba.com does not serve. No schedule yet: run by hand."
+        notes: "Offline (committed wnba_stats/matchups, 2023 on). Matchup dRAPM only: foul drawing and expected turnovers dropped for the WNBA (owner 2026-12-13; stats.wnba.com synergyplaytypes returns 0 rows, no Synergy mix). No schedule yet: run by hand."
     # Per-engine pipelines (individualization directive 2026-09-01): parquet
     # handoffs under build_out/impact_engines/{season}/; stage 08 is the
     # consolidated build+publish (production CI path + schema authority).

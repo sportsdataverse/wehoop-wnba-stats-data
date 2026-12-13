@@ -354,10 +354,16 @@ Shot value scores each regular-season field goal in `wnba_stats/shots` with sdv-
 own league make rate per zone (observed FG% equals expected by construction), writing
 `wnba_shot_value_{players,teams}_{season}`. The shots carry no zone columns: `shot_value.py::zone_triple` derives them
 from `x_legacy`/`y_legacy` (tenths of a foot from the hoop), fitted to stats.wnba.com's `shotchartleaguewide` counts;
-pre-2011 shots at `(0, 0)` (about a fifth) are an `Unlocated` cell. Playtype impact is `wnba_matchup_drapm` on
-`wnba_stats/matchups` regular-season totals (2023 on), written as `wnba_playtype_impact_matchup_drapm_{season}`; sdv-py's
-`wnba_foul_drawing` and `wnba_expected_turnovers` need a Synergy play-type mix stats.wnba.com does not serve, so they
-are not built.
+pre-2011 shots at `(0, 0)` (about a fifth) are an `Unlocated` cell (`scripts/check_shot_zones.py` prints the per-season
+agreement). Playtype impact is `wnba_matchup_drapm` on `wnba_stats/matchups` regular-season totals (2023 on), written as
+`wnba_playtype_impact_matchup_drapm_{season}`. Foul drawing and expected turnovers are dropped for the WNBA (owner
+decision 2026-12-13): both need a Synergy play-type mix, and stats.wnba.com `synergyplaytypes` returns 0 rows.
+
+Guards (`wnba_model_publish/stages.py`, twin of hoopR-nba-stats-data's `value_stages.py`): the newest requested season
+with no input is skipped until July 1 of that season and raises after; an earlier gap raises; a season under its row
+floor raises, except that `--allow-partial` (an in-season run) waives the newest season's floor until July 1 and then
+scales it by games played; a null or non-finite float raises. Each build writes `{dataset}_card.json`, which
+`--publish` merges onto the release's card and uploads only after every data file uploaded cleanly.
 
 **Dry-run discipline** (every subcommand but `current-impact`, `shot-value` and `playtype-impact`): there is no `--publish` flag — publishing is the
 *default*; `--dry-run` is the opt-out that plans the uploads without touching
