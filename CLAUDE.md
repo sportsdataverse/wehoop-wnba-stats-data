@@ -325,8 +325,9 @@ refuses a stale player log or possessions file (a team-log game with no player l
 other than the listed forfeit). Only the newest season may lack possessions (not started: skipped); an
 earlier gap raises. Ratings are weekly from opening night plus the day after the last game so far. In the
 season in progress (the newest, its last game within 7 days of the run), up to two trailing game days
-without possessions are left out with a warning (possessions run a day behind); any other gap raises, and
-any other season whose last date lists under 100 players is not written. Unlike the other subcommands it uploads
+without possessions are left out with a warning (possessions run a day behind); any other gap raises. A
+season whose last date lists under 100 players is not written, except in the first two weeks of the season in
+progress. The season's closing run comes more than 7 days after its finale, so no final game day is left out. Unlike the other subcommands it uploads
 only with `--publish` (opt-in).
 
 ```sh

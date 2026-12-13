@@ -56,9 +56,10 @@ NO_PLAYER_LINES = frozenset({"1021800162"})
 #: has no lineups for (checked 2026-12-13 over 2005-2026 against wehoop-wnba-stats-raw).
 NO_POSSESSIONS = NO_PLAYER_LINES | {"1020600130"}
 #: A season's file must list at least this many players on its last as-of date (a WNBA season rates
-#: about 150; the 2020 bubble 144), so a near-empty build fails instead of uploading. Not checked for the
-#: season in progress (its first weeks list fewer).
+#: about 150; the 2020 bubble 144), so a near-empty build fails instead of uploading. Not checked in the
+#: season in progress's first :data:`EARLY_DAYS` days (its first weeks list fewer).
 MIN_PLAYERS_LAST_DATE = 100
+EARLY_DAYS = 14
 #: A player missing from a season's biostats takes her latest earlier season's age plus the gap, up to this
 #: many seasons back.
 AGE_LOOKBACK = 3
@@ -432,7 +433,8 @@ def build_wnba_current_impact(
             )
         )
         last = f.filter(pl.col("as_of") == dates[s][-1]).height
-        if s not in live and last < MIN_PLAYERS_LAST_DATE:
+        early = s in live and (dates[s][-1] - dates[s][0]).days < EARLY_DAYS
+        if not early and last < MIN_PLAYERS_LAST_DATE:
             raise ValueError(
                 f"season {s}: {last} players on {dates[s][-1]}, under {MIN_PLAYERS_LAST_DATE}; not written"
             )

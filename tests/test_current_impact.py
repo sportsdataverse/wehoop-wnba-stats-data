@@ -228,6 +228,10 @@ def test_the_season_in_progress_rates_through_its_last_possession_day(
     _drop_poss(store, 2015, lambda d: d < "2015-06-12")  # Jun 12, 14, 16: three game days
     with pytest.raises(ValueError, match="3 team-log games|team-log games have no possessions"):
         _build(models, store, tmp_path / "long")
+    shutil.copytree(FX / "possessions", store[1], dirs_exist_ok=True)
+    _drop_poss(store, 2015, lambda d: d != "2015-06-11")  # a gap inside the season in progress
+    with pytest.raises(ValueError, match="no possessions, the latest 2015-06-11"):
+        _build(models, store, tmp_path / "gap")
 
 
 def test_a_stale_possessions_file_raises(models, store, tmp_path):
@@ -294,8 +298,11 @@ def test_a_near_empty_season_is_not_written(models, store, tmp_path, monkeypatch
     assert not list((tmp_path / "out").glob("wnba_current_impact_*"))
     monkeypatch.setattr(
         C, "_today", lambda: dt.date(2015, 6, 17)
-    )  # in progress: early weeks list fewer
+    )  # in progress, its first two weeks: early weeks list fewer
     assert _build(models, store, tmp_path / "live")[0]["rows"] > 0
+    monkeypatch.setattr(C, "EARLY_DAYS", 7)  # past the first weeks the gate holds in season too
+    with pytest.raises(ValueError, match="under 10000; not written"):
+        _build(models, store, tmp_path / "later")
 
 
 def test_d38_columns_on_real_2015_box_lines(models, store, monkeypatch):
