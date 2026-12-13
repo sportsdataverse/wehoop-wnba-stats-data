@@ -52,9 +52,9 @@ ACTIVE_DAYS = 365
 RS_PREFIX = "102"
 #: Team-log games with no player lines: the Aces' forfeit at Washington, Aug 3 2018.
 NO_PLAYER_LINES = frozenset({"1021800162"})
-#: Team-log games with no compiled possessions: that forfeit, and one 2006 game the possession compile
-#: has no lineups for (checked 2026-12-13 over 2005-2026 against wehoop-wnba-stats-raw).
-NO_POSSESSIONS = NO_PLAYER_LINES | {"1020600130"}
+#: Team-log games with no compiled possessions: that forfeit, and two games whose stats.wnba.com
+#: play-by-play has no actions (1998, 2006; checked 2026-12-13 over 1997-2026 against wehoop-wnba-stats-raw).
+NO_POSSESSIONS = NO_PLAYER_LINES | {"1020600130", "1029800096"}
 #: A season's file must list at least this many players on its last as-of date (a WNBA season rates
 #: about 150; the 2020 bubble 144), so a near-empty build fails instead of uploading. Not checked in the
 #: season in progress's first :data:`EARLY_DAYS` days (its first weeks list fewer).
