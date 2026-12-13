@@ -3,7 +3,8 @@
 Twin of hoopR-nba-stats-data's ``nba_model_publish/value_stages.py`` ``build_stage`` (change both together):
 
 * the newest requested season with no input is skipped with a message until its due date
-  (:func:`due_date`), and raises after it; an earlier season with no input raises;
+  (:func:`due_date`), and raises after it; an earlier season with no input raises. An input that
+  scores to 0 rows is not "no input": it meets the row floor below;
 * every season has a row floor; a season under it raises. Under ``--allow-partial`` (an
   in-season run) the newest season's floor is waived until its due date, then scales with the
   regular-season games played so far;
@@ -145,7 +146,9 @@ def build_stage(
     built = []
     for s in sorted(seasons):
         res = build_season(s)
-        if res is None:
+        if (
+            res is None or not res[0]
+        ):  # no input (or no tables): not the same as an input scoring 0 rows
             if s != newest:
                 raise ValueError(
                     f"{stage}: season {s} has no input, but a later season was requested"
@@ -174,8 +177,8 @@ def build_stage(
                 f"{stage}: season={s} under its floor {need}; waived before {due_date(s)}",
                 flush=True,
             )
-            if all(f.height == 0 for f in tables.values()):
-                continue  # an input that scores to 0 rows: waived, but an empty table is never written
+            if any(f.height == 0 for f in tables.values()):
+                continue  # waived, but a season with an empty table is not written at all
         out_dir.mkdir(parents=True, exist_ok=True)
         for stem, frame in tables.items():
             write_table(frame, out_dir / f"{stem}.parquet")
