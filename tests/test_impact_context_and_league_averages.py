@@ -52,7 +52,7 @@ def _stub(monkeypatch, poss: int) -> None:
     monkeypatch.setattr(
         B,
         "_compile_wnba_season",
-        lambda season, stype, **kw: pl.DataFrame({"game_id": [f"10{season}"], "points": [2]}),
+        lambda season, stype, **kw: pl.DataFrame({"game_id": ["g1"], "points": [2]}),
     )
     monkeypatch.setattr(B, "nba_rapm", lambda p, **kw: _with_poss(rapm, poss))
     monkeypatch.setattr(B, "nba_adj_rapm", lambda p, prior, **kw: _with_poss(adj, poss))
@@ -205,6 +205,22 @@ def test_d38_columns_fill_regular_season_rows_only(monkeypatch, tmp_path):
     assert all(po[c].null_count() == po.height for c in D38_COLUMNS)
     assert seen["bio"].sort("player_id")["age"].to_list() == [25.0, 25.0, 21.0]
     assert "1997-2005 leave-one-season-out" in (tmp_path / B.CARD_NAME).read_text(encoding="utf-8")
+    # a one-season build with no raw store fills her age from a fetch of the season before
+    B.build_wnba_player_impact([2025], tmp_path / "one", box_prior_models={2025: model})
+    assert seen["bio"].sort("player_id")["age"].to_list() == [25.0, 25.0, 21.0]
+    # a team-log game without possessions (a skipped fetch): no BB-D38 from mismatched samples
+    monkeypatch.setattr(
+        B, "_compile_wnba_season", lambda season, stype, **kw: pl.DataFrame({"game_id": ["g2"], "points": [2]})
+    )
+    gap = B.build_wnba_player_impact([2024, 2025], tmp_path / "gap", box_prior_models={2025: model})[-1]
+    rs = pl.read_parquet(gap["path"]).filter(pl.col("season_type") == "Regular Season")
+    assert all(rs[c].null_count() == rs.height for c in D38_COLUMNS)
+
+
+def test_games_without_possessions_spares_the_listed_games():
+    team = pl.DataFrame({"game_id": ["1021800162", "1022400001", "1022400002"]})
+    assert B._games_without_possessions(pl.DataFrame({"game_id": ["1022400001", "1022400002"]}), team) == 0
+    assert B._games_without_possessions(pl.DataFrame({"game_id": ["1022400001"]}), team) == 1
 
 
 def test_league_averages_written_beside_each_season_in_three_formats(monkeypatch, tmp_path):

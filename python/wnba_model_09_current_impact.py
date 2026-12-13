@@ -20,7 +20,8 @@ def main(argv: list[str] | None = None) -> int:
     from wnba_model_publish.cli import main as _main
 
     argv = list(argv) if argv is not None else sys.argv[1:]
-    return _main(["current-impact", *argv])
+    # the driver's --force means "recompute"; this stage always recomputes, and its parser has no such flag
+    return _main(["current-impact", *(a for a in argv if a != "--force")])
 
 
 if __name__ == "__main__":

@@ -88,7 +88,10 @@ def main(argv: list[str] | None = None) -> int:
         )
         recs.append(model_record(train_box_prior(pan, season=a.next)))
     recs.sort(key=lambda r: r["season"])
-    a.dest.write_text(json.dumps({"models": recs}, indent=1) + "\n", encoding="utf-8", newline="\n")
+    # a temporary file, then a rename: an interrupted export never leaves a truncated models file
+    tmp = a.dest.with_suffix(a.dest.suffix + ".tmp")
+    tmp.write_text(json.dumps({"models": recs}, indent=1) + "\n", encoding="utf-8", newline="\n")
+    tmp.replace(a.dest)
     print(f"{len(recs)} models ({recs[0]['season']}-{recs[-1]['season']}) -> {a.dest}")
     return 0
 

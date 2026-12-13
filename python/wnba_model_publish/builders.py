@@ -97,6 +97,7 @@ from wnba_data_build.io import RDS_CLASS
 
 from .current_impact import (
     D38_COLUMNS,
+    NO_POSSESSIONS,
     bio_frame,
     box_prior_columns,
     filled_ages,
@@ -129,6 +130,15 @@ def _season_str(year: int) -> str:
 def _default_cache_dir() -> Path:
     root = os.environ.get("SDV_PY_WNBA_CACHE_DIR") or str(Path.home() / ".sdv_py_wnba_cache")
     return Path(root) / "possessions"
+
+
+def _games_without_possessions(poss: pl.DataFrame, team_logs: pl.DataFrame) -> int:
+    """Team-log games the season's possessions lack, bar :data:`NO_POSSESSIONS` (a skipped game fetch)."""
+
+    def ids(f: pl.DataFrame) -> set[str]:
+        return set(f["game_id"].cast(pl.Utf8).str.zfill(10).to_list())
+
+    return len(ids(team_logs) - ids(poss) - NO_POSSESSIONS)
 
 
 def _compile_wnba_season(
@@ -1168,16 +1178,27 @@ def build_wnba_player_impact(
         # BB-D38: box prior v2 + the season rating shrunk toward it (fixed penalty), Regular
         # Season rows only, appended last so every earlier column keeps its place.
         model = models.get(season)
-        if model is not None and d38_in is not None:
+        uncovered = _games_without_possessions(d38_in[0], d38_in[2]) if d38_in is not None else 0
+        if uncovered:
+            print(
+                f"::warning::impact: season={season} {uncovered} regular-season team-log games have no "
+                "possessions -- BB-D38 columns null (its rating and box prior must rest on the same games)",
+                flush=True,
+            )
+        if model is not None and d38_in is not None and not uncovered:
             built = {int(a["season"][0]): a for a in age_frames if a.height}
 
             def ages_of(y: int, built=built) -> Optional[pl.DataFrame]:
-                # earlier seasons (this run's, else the raw store; never a live call) fill a missing age
-                if y in built or not raw_store_dir:
-                    return built.get(y)
-                return nba_raw_store_season_frame(
-                    "leaguedashplayerbiostats", y, "regular-season_totals", raw_store_dir=raw_store_dir
-                )
+                # earlier seasons fill a missing age: this run's, else the raw store, else (a live build) a fetch
+                if y in built:
+                    return built[y]
+                if y < 1997:  # the WNBA's first season
+                    return None
+                if raw_store_dir:
+                    return nba_raw_store_season_frame(
+                        "leaguedashplayerbiostats", y, "regular-season_totals", raw_store_dir=raw_store_dir
+                    )
+                return nba_player_ages(_season_str(y), league_id=_WNBA_LEAGUE_ID, fetch=_biostats)
 
             bio = bio_frame(
                 filled_ages(season, ages_of),
@@ -1186,7 +1207,8 @@ def build_wnba_player_impact(
             d38 = box_prior_columns(*d38_in, bio, model)
             d38 = d38.with_columns(pl.lit("Regular Season").alias("season_type"))
         else:
-            print(f"impact: season={season} no box prior model -- BB-D38 columns null")
+            if not uncovered:
+                print(f"impact: season={season} no box prior model -- BB-D38 columns null")
             d38 = pl.DataFrame(
                 schema={"player_id": pl.Int64, "season_type": pl.Utf8}
                 | {c: pl.Float64 for c in D38_COLUMNS}

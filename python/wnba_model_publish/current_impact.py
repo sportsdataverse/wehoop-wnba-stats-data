@@ -355,8 +355,10 @@ def build_wnba_current_impact(
     Returns:
         ``[{"season", "rows", "path"}]`` per season written.
     """
-    models = load_box_prior_models() if models is None else models
     want = sorted(seasons)
+    if not want:
+        return []
+    models = load_box_prior_models() if models is None else models
     if want[0] <= start:
         raise ValueError(
             f"seasons start at {want[0]}; the filter's first season {start} is warm-up only"
