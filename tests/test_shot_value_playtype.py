@@ -555,3 +555,20 @@ def test_publish_refuses_an_out_dir_holding_other_tables(
     with pytest.raises(SystemExit, match="other tables"):
         cli.main(_pt(matchups_dir, tmp_path, "--dry-run"))
     assert not uploads.calls
+
+
+def test_an_input_scoring_to_zero_rows_meets_the_floor_not_the_no_input_skip(tmp_path, monkeypatch):
+    def empty(s):
+        return {f"wnba_x_{s}": pl.DataFrame(schema={"player_id": pl.Int64})}, {"games": None}
+
+    _today(monkeypatch, dt.date(2026, 6, 1))  # before the newest season's due date
+    with pytest.raises(ValueError, match="under its floor"):
+        ST.build_stage("t", [2026], tmp_path, empty, floor_table="wnba_x", floor=100)
+    # the nightly waives the floor, but an empty table is still never written
+    assert (
+        ST.build_stage(
+            "t", [2026], tmp_path, empty, floor_table="wnba_x", floor=100, allow_partial=True
+        )
+        == []
+    )
+    assert not list(tmp_path.iterdir())

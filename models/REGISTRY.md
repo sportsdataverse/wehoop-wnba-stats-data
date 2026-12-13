@@ -9,7 +9,8 @@ authority. `tests/test_model_registry.py` keeps this table in lockstep.
 The release card is canonical: a publish MERGES onto it (`wnba_model_publish card-merge`) —
 per-season entries for the seasons it publishes, full-history gates only from a build that
 publishes every season (`publish_gates.full_history_gates_as_of`). The nightly's 2021–2026
-window build refreshes 2026 only.
+window build refreshes 2026 only. The merge is read-modify-write on the card, so run one publish per release
+tag at a time (stages 10-11 run by hand; nothing schedules them).
 
 | model | artifact(s) | release tag | training data | fitting script | gates at publish | last publish | cadence |
 |---|---|---|---|---|---|---|---|

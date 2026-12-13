@@ -145,7 +145,7 @@ def build_stage(
     built = []
     for s in sorted(seasons):
         res = build_season(s)
-        if res is None or all(t.height == 0 for t in res[0].values()):
+        if res is None:
             if s != newest:
                 raise ValueError(
                     f"{stage}: season {s} has no input, but a later season was requested"
@@ -174,6 +174,8 @@ def build_stage(
                 f"{stage}: season={s} under its floor {need}; waived before {due_date(s)}",
                 flush=True,
             )
+            if all(f.height == 0 for f in tables.values()):
+                continue  # an input that scores to 0 rows: waived, but an empty table is never written
         out_dir.mkdir(parents=True, exist_ok=True)
         for stem, frame in tables.items():
             write_table(frame, out_dir / f"{stem}.parquet")
