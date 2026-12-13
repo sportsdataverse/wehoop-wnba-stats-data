@@ -1,0 +1,121 @@
+name: WNBA Current Impact (weekly)
+
+# Weekly in-season publisher for the `wnba_current_impact` release (stage 09,
+# NM-0407): the BB-D39 Kalman filter over the per-season box prior, rebuilt for
+# the season in progress and uploaded, then its parquet committed to
+# wnba_stats/current_impact/parquet (parquet only in the tree, as player_impact).
+# Owner-approved 2026-12-13 (NM-0432): GitHub Actions, May-October.
+#
+# No stats.wnba.com calls. Every input is already on GitHub: the leaguegamelog,
+# playerindex and leaguedashplayerbiostats captures are read from the committed
+# wehoop-wnba-stats-raw store over raw.githubusercontent.com, the possessions
+# from this repo's wnba_stats/possessions/parquet (committed by the daily job),
+# and the box prior models from models/box_prior_v2.json. A capture the store
+# lacks raises; nothing falls back to a live fetch. Checked 2026-12-13 with
+# every non-GitHub DNS lookup blocked: the 2026 build ran and matched the
+# release (5,069 rows).
+#
+# Before the season's first game the newest season has no possessions, so the
+# build writes nothing and the run ends green with nothing to publish. Each
+# new season needs its record in models/box_prior_v2.json first
+# (scripts/export_box_prior_models.py OUT --next YEAR); without it the run
+# fails with "no box prior model for seasons [YEAR]". 2027 is in the file.
+
+# Same group as every workflow here that commits, so two pushes never race.
+# Not cancelled: a cancelled run can leave the release tag half-uploaded.
+concurrency:
+  group: ${{ github.repository }}-commit
+  cancel-in-progress: false
+
+on:
+  # Tuesdays, May-October. The daily compile that commits the possessions runs
+  # on a repository_dispatch after the 09:00 ET raw refresh; 18:00 UTC leaves it
+  # room, and the shared concurrency group queues behind it either way. The
+  # regular season ends in September, so the October runs include the closing
+  # run more than 7 days after the last game, which drops the in-season
+  # trailing-day allowance.
+  schedule:
+    - cron: '0 18 * 5-10 2'
+  workflow_dispatch:
+    inputs:
+      seasons:
+        description: 'Season or inclusive range, calendar years (e.g. 2026 or 2007:2026). Default: the current season.'
+        required: false
+        type: string
+      dry_run:
+        description: 'Build and plan the uploads without publishing or committing'
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+env:
+  PUBLISH_REPO: sportsdataverse/sportsdataverse-data
+  WNBA_RAW_STORE: https://raw.githubusercontent.com/sportsdataverse/wehoop-wnba-stats-raw/main/wnba_stats/json
+  # A schedule event has no inputs, so it publishes; a dispatch defaults to a dry run.
+  DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+
+jobs:
+  current_impact:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      # The branch tip at job start, not the dispatch SHA: a run queued behind
+      # the daily job must see the possessions it just committed.
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v8.1.0
+        with:
+          python-version: '3.12'
+          cache-dependency-glob: uv.lock
+
+      - name: Sync deps
+        run: uv sync --frozen
+
+      - name: Resolve seasons
+        env:
+          # Via env, not `${{ }}` inline in the script: a dispatch input
+          # interpolated straight into `run:` is a shell-injection sink.
+          SEASONS_INPUT: ${{ inputs.seasons }}
+        run: |
+          if [ -n "$SEASONS_INPUT" ]; then
+            SEASONS="$SEASONS_INPUT"
+          else
+            SEASONS=$(date -u +%Y)
+          fi
+          echo "SEASONS=$SEASONS" >> "$GITHUB_ENV"
+          echo "building wnba_current_impact for seasons: $SEASONS (dry run: $DRY_RUN)"
+
+      - name: Build + publish wnba_current_impact
+        working-directory: python
+        env:
+          GH_TOKEN: ${{ secrets.SDV_GH_TOKEN }}
+        run: |
+          if [ "$DRY_RUN" = "true" ]; then MODE=--dry-run; else MODE=--publish; fi
+          uv run --no-sync python -m wnba_model_publish current-impact \
+            --seasons "$SEASONS" \
+            --out ../out/current_impact \
+            --raw-store-dir "$WNBA_RAW_STORE" \
+            --repo "$PUBLISH_REPO" \
+            "$MODE"
+
+      - name: Commit the parquet
+        if: env.DRY_RUN != 'true'
+        run: |
+          shopt -s nullglob
+          files=(out/current_impact/wnba_current_impact_*.parquet)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "no season built; nothing to commit"
+            exit 0
+          fi
+          mkdir -p wnba_stats/current_impact/parquet
+          cp -f "${files[@]}" wnba_stats/current_impact/parquet/
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          source scripts/_commit.sh
+          sdv_commit_push "WNBA Current Impact Update (Seasons: ${SEASONS})" wnba_stats/current_impact

@@ -337,7 +337,10 @@ uv run python -m wnba_model_publish current-impact --seasons 2007:2026 --out out
 uv run python scripts/export_box_prior_models.py RUN_DIR --next 2027
 ```
 
-No schedule yet: run it by hand.
+Weekly in season: `.github/workflows/weekly_wnba_current_impact.yml` (Tuesdays 18:00 UTC, May-October, owner OK
+2026-12-13, NM-0432) builds the current season, publishes it and commits its parquet to
+`wnba_stats/current_impact/parquet`. A dispatch defaults to a dry run. Each new season needs its record in
+`models/box_prior_v2.json` (`export_box_prior_models.py ... --next YEAR`) before its first game; 2027 is in.
 
 **Dry-run discipline** (every subcommand but `current-impact`): there is no `--publish` flag — publishing is the
 *default*; `--dry-run` is the opt-out that plans the uploads without touching
