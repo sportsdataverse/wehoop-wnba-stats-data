@@ -7,7 +7,8 @@ Twin of hoopR-nba-stats-data's ``nba_model_publish/value_stages.py`` ``build_sta
 * every season has a row floor; a season under it raises. Under ``--allow-partial`` (an
   in-season run) the newest season's floor is waived until its due date, then scales with the
   regular-season games played so far;
-* a null or non-finite float in any output table raises in every season (stage level checks
+* a null or non-finite float, or a null string (``player_name``, ``team_tricode``), in any
+  output table raises in every season (stage level checks
   raise inside the stage's own builder);
 * each build writes a model card ``{dataset}_card.json``: one row per season (rows, partial,
   games, the stage's numbers, input fingerprints, sdv-py version, build time) plus the caveats.
@@ -94,15 +95,16 @@ def write_table(frame: pl.DataFrame, path: Path) -> None:
     write_rds(frame, path.with_suffix(".rds"), cls=list(RDS_CLASS))
 
 
-def check_finite(stem: str, frame: pl.DataFrame) -> None:
-    """Raise if any float column of *frame* holds a null, NaN or infinity."""
-    floats = [c for c, t in frame.schema.items() if t.is_float()]
-    if not floats:
+def check_values(stem: str, frame: pl.DataFrame) -> None:
+    """Raise if a float column of *frame* holds a null, NaN or infinity, or a string column a null."""
+    checks = [
+        (pl.col(c).is_null() | ~pl.col(c).is_finite()).sum().alias(c)
+        for c, t in frame.schema.items()
+        if t.is_float()
+    ] + [pl.col(c).is_null().sum().alias(c) for c, t in frame.schema.items() if t == pl.Utf8]
+    if not checks:
         return
-    bad = frame.select(
-        (pl.col(c).is_null() | ~pl.col(c).is_finite()).sum().alias(c) for c in floats
-    ).row(0, named=True)
-    bad = {c: n for c, n in bad.items() if n}
+    bad = {c: n for c, n in frame.select(checks).row(0, named=True).items() if n}
     if bad:
         raise ValueError(f"{stem}: null or non-finite values {bad}; not written")
 
@@ -156,7 +158,7 @@ def build_stage(
             continue
         tables, meta = res
         for stem, frame in tables.items():
-            check_finite(stem, frame)
+            check_values(stem, frame)
         rows = {stem.rsplit("_", 1)[0]: f.height for stem, f in tables.items()}
         games = meta.get("games")
         partial = allow_partial and s == newest and _today() <= season_over(s)

@@ -46,7 +46,7 @@ DATASET = "wnba_shot_value"
 #: The first season with shots (the league's first).
 SHOT_VALUE_START = 1997
 #: A season's players table must list at least this many shooters, else it is not written. Observed minimum
-#: over 1997-2026 on 2026-12-13: 96 (1997, eight teams); a full modern season lists 150-240. A floor is a
+#: over 1997-2026 on 2026-12-13: 95 (1997, eight teams); a full modern season lists 150-240. A floor is a
 #: regression detector: never lower it to make a build pass; a re-derivation records the new observation here.
 MIN_SHOOTERS = 80
 #: Observed FG% must equal expected FG% to this tolerance (it does by construction; 1.1e-16 over 1997-2026).
@@ -78,6 +78,8 @@ CARD = {
 }
 
 ZONE_KEYS = ["shot_zone_basic", "shot_zone_area", "shot_zone_range"]
+#: The feed's restricted-area cell, where it files a shot with no location.
+FEED_RA_CELL = ("Restricted Area", "Center(C)", "Less Than 8 ft.")
 UNLOCATED = "Unlocated"
 # Zone boundaries in tenths of a foot (fitted to shotchartleaguewide's cell counts; see the module docstring).
 RA_RADIUS = 40  # restricted area: within 4 ft of the hoop
@@ -201,6 +203,36 @@ def prepare_shots(raw: pl.DataFrame, season: int) -> pl.DataFrame:
         ).drop("shot_result"),
         season,
     )
+
+
+def zone_cells(shots: pl.DataFrame, feed: dict, season: int) -> pl.DataFrame:
+    """Derived vs stats.wnba.com cell counts: ``ZONE_KEYS``, ``feed`` (its FGA), ``ours`` (shots there).
+
+    *shots* is a ``shots_{season}`` frame (every game: the feed counts them all); *feed* the season's
+    ``shotchartleaguewide`` payload. The feed files an unlocated two in its restricted-area cell, so the
+    Unlocated 2PT cell is moved there; the few unlocated threes stay in their own cell and count as
+    misplaced. :func:`misplaced_share` turns the result into one number (``scripts/check_shot_zones.py``).
+    """
+    rs = feed["resultSets"][0]
+    official = pl.DataFrame(rs["rowSet"], schema=rs["headers"], orient="row").select(
+        pl.col("SHOT_ZONE_BASIC").alias("shot_zone_basic"),
+        pl.col("SHOT_ZONE_AREA").alias("shot_zone_area"),
+        pl.col("SHOT_ZONE_RANGE").alias("shot_zone_range"),
+        pl.col("FGA").alias("feed"),
+    )
+    z = zone_triple(shots.filter(pl.col("shot_value").is_in([2, 3])), season)
+    two = (pl.col("shot_zone_basic") == UNLOCATED) & (pl.col("shot_value") == 2)
+    z = z.with_columns(
+        pl.when(two).then(pl.lit(v)).otherwise(pl.col(k)).alias(k)
+        for k, v in zip(ZONE_KEYS, FEED_RA_CELL)
+    )
+    ours = z.group_by(ZONE_KEYS).agg(pl.len().alias("ours"))
+    return official.join(ours, on=ZONE_KEYS, how="full", coalesce=True).fill_null(0)
+
+
+def misplaced_share(cells: pl.DataFrame) -> float:
+    """The share of the derived shots that sit in a different cell than the feed counts."""
+    return (cells["ours"] - cells["feed"]).abs().sum() / 2 / cells["ours"].sum()
 
 
 def league_averages(shots: pl.DataFrame) -> pl.DataFrame:

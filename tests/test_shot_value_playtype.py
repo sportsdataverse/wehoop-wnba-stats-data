@@ -18,7 +18,7 @@ from wnba_model_publish import shot_value as S
 from wnba_model_publish import stages as ST
 
 FX = Path(__file__).parent / "fixtures" / "shot_value_playtype"
-RA_CELL = ("Restricted Area", "Center(C)", "Less Than 8 ft.")
+RA_CELL = S.FEED_RA_CELL
 
 
 @pytest.fixture(autouse=True)
@@ -62,27 +62,13 @@ def test_zone_triple_matches_the_feeds_own_cells(season, bound, cell_bound):
     Observed 2026-12-13: 2008 0.0162 of shots in another cell, 2024 0.0109; the worst cell over 1,000
     shots is 0.100 off (2008) and 0.048 (2024).
     """
-    rs = json.loads((FX / "shotchartleaguewide" / f"{season}.json").read_text(encoding="utf-8"))
-    rs = rs["resultSets"][0]
-    feed = pl.DataFrame(rs["rowSet"], schema=rs["headers"], orient="row").select(
-        pl.col("SHOT_ZONE_BASIC").alias("shot_zone_basic"),
-        pl.col("SHOT_ZONE_AREA").alias("shot_zone_area"),
-        pl.col("SHOT_ZONE_RANGE").alias("shot_zone_range"),
-        pl.col("FGA").alias("feed"),
-    )
+    feed = json.loads((FX / "shotchartleaguewide" / f"{season}.json").read_text(encoding="utf-8"))
     shots = pl.read_parquet(FX / "shots" / f"shots_{season}.parquet")
-    z = S.zone_triple(shots, season)
-    two = (pl.col("shot_zone_basic") == S.UNLOCATED) & (pl.col("shot_value") == 2)
-    z = z.with_columns(
-        pl.when(two).then(pl.lit(v)).otherwise(pl.col(k)).alias(k)
-        for k, v in zip(S.ZONE_KEYS, RA_CELL)
-    )
-    ours = z.group_by(S.ZONE_KEYS).agg(pl.len().alias("ours"))
-    j = feed.join(ours, on=S.ZONE_KEYS, how="full", coalesce=True).fill_null(0)
-    assert 0 <= shots.height - feed["feed"].sum() <= 4  # the shot files hold a few more (README)
-    moved = (j["ours"] - j["feed"]).abs().sum() / 2 / shots.height
-    assert moved < bound, moved
-    big = j.filter(pl.col("feed") > 1000)
+    cells = S.zone_cells(shots, feed, season)  # the function scripts/check_shot_zones.py prints
+    assert 0 <= shots.height - cells["feed"].sum() <= 4  # the shot files hold a few more (README)
+    assert cells["ours"].sum() == shots.height
+    assert S.misplaced_share(cells) < bound, S.misplaced_share(cells)
+    big = cells.filter(pl.col("feed") > 1000)
     assert ((big["ours"] - big["feed"]).abs() / big["feed"]).max() < cell_bound
 
 
@@ -220,6 +206,22 @@ def test_the_shooter_floor_waits_only_under_allow_partial(shots_dir, tmp_path, m
         S.build_wnba_shot_value([2024], tmp_path / "done", shots_dir=shots_dir, allow_partial=True)
 
 
+def test_only_the_newest_season_is_partial(shots_dir, tmp_path, monkeypatch):
+    shutil.copy(shots_dir / "shots_2024.parquet", shots_dir / "shots_2023.parquet")
+    monkeypatch.setattr(S, "MIN_SHOOTERS", 10_000)
+    _today(monkeypatch, dt.date(2024, 5, 20))
+    with pytest.raises(ValueError, match="season 2023: .* under its floor 10000"):
+        S.build_wnba_shot_value(
+            [2023, 2024], tmp_path / "out", shots_dir=shots_dir, allow_partial=True
+        )
+    # 2023 is past its season end anyway; the newest-only rule shows when the newest requested
+    # season has not started: mid-2024 with 2025 requested, 2024 keeps its full floor
+    with pytest.raises(ValueError, match="season 2024: .* under its floor 10000"):
+        S.build_wnba_shot_value(
+            [2024, 2025], tmp_path / "out", shots_dir=shots_dir, allow_partial=True
+        )
+
+
 def test_floor_for_scales_only_a_partial_season(monkeypatch):
     monkeypatch.setattr(ST, "regular_games", lambda season, schedule=None: 240)
     assert ST.floor_for(100, 2025, 60, partial=False) == 100
@@ -247,9 +249,82 @@ def test_level_checks_raise(shots_dir, tmp_path, monkeypatch):
     monkeypatch.setattr(S, "score_shot_xpoints", drop_one_rate)
     with pytest.raises(ValueError, match="1 shots have no zone make rate"):
         S.build_wnba_shot_value([2024], tmp_path / "b", shots_dir=shots_dir)
-    with pytest.raises(ValueError, match=r"t: null or non-finite values \{'x': 2\}"):
-        ST.check_finite("t", pl.DataFrame({"x": [1.0, float("nan"), None], "i": [1, 2, 3]}))
-    ST.check_finite("t", pl.DataFrame({"x": [1.0, math.pi]}))
+    with pytest.raises(ValueError, match=r"t: null or non-finite values \{'x': 2, 'n': 1\}"):
+        ST.check_values(
+            "t",
+            pl.DataFrame({"x": [1.0, float("nan"), None], "i": [1, 2, 3], "n": ["a", None, "b"]}),
+        )
+    ST.check_values("t", pl.DataFrame({"x": [1.0, math.pi], "n": ["a", "b"]}))
+
+
+def _nan_first(frame: pl.DataFrame, col: str) -> pl.DataFrame:
+    return frame.with_columns(
+        pl.when(pl.int_range(pl.len()) == 0).then(float("nan")).otherwise(pl.col(col)).alias(col)
+    )
+
+
+def test_a_nan_in_a_built_table_stops_the_build(shots_dir, matchups_dir, tmp_path, monkeypatch):
+    real_talent, real_drapm = S.shooter_talent, P.wnba_matchup_drapm
+    monkeypatch.setattr(
+        S, "shooter_talent", lambda *a, **k: _nan_first(real_talent(*a, **k), "talent_pct")
+    )
+    with pytest.raises(
+        ValueError, match=r"players_2024: null or non-finite values \{'talent_pct': 1\}"
+    ):
+        S.build_wnba_shot_value([2024], tmp_path / "sv", shots_dir=shots_dir)
+    assert not (tmp_path / "sv").exists()
+    monkeypatch.setattr(
+        P, "wnba_matchup_drapm", lambda *a, **k: _nan_first(real_drapm(*a, **k), "matchup_drapm")
+    )
+    with pytest.raises(ValueError, match="matchup_drapm_2023: null or non-finite"):
+        P.build_wnba_playtype_impact([2023], tmp_path / "pt", matchups_dir=matchups_dir)
+    assert not (tmp_path / "pt").exists()
+
+
+def test_a_null_player_name_stops_the_build(matchups_dir, tmp_path, monkeypatch):
+    real = P.regular_matchups
+
+    def unnamed(season, d):
+        m = real(season, d)
+        return m.with_columns(pl.lit(None, pl.Utf8).alias("def_player_name"))
+
+    monkeypatch.setattr(P, "regular_matchups", unnamed)
+    with pytest.raises(ValueError, match=r"null or non-finite values \{'player_name': 115\}"):
+        P.build_wnba_playtype_impact([2023], tmp_path / "pt", matchups_dir=matchups_dir)
+
+
+def test_score_season_joins_check_uniqueness_and_dtypes(shots_dir, monkeypatch):
+    shots = S.regular_shots(2024, shots_dir)
+    real = S.shooter_talent
+    monkeypatch.setattr(S, "shooter_talent", lambda *a, **k: pl.concat([real(*a, **k)] * 2))
+    with pytest.raises(pl.exceptions.ComputeError, match="1:1"):
+        S.score_season(shots)
+    monkeypatch.setattr(S, "shooter_talent", real)
+    real_sel = S.shot_selection_quality
+    monkeypatch.setattr(
+        S, "shot_selection_quality", lambda *a, **k: pl.concat([real_sel(*a, **k)] * 2)
+    )
+    with pytest.raises(pl.exceptions.ComputeError, match="1:1"):
+        S.score_season(shots)
+    monkeypatch.setattr(S, "shot_selection_quality", real_sel)
+    monkeypatch.setattr(
+        S,
+        "shooter_talent",
+        lambda *a, **k: real(*a, **k).with_columns(pl.col("player_id").cast(pl.Utf8)),
+    )
+    with pytest.raises(TypeError, match="player_id has mixed dtypes"):
+        S.score_season(shots)
+
+
+def test_matchup_drapm_checks_the_name_join_dtype(matchups_dir, monkeypatch):
+    real = P.wnba_matchup_drapm
+    monkeypatch.setattr(
+        P,
+        "wnba_matchup_drapm",
+        lambda *a, **k: real(*a, **k).with_columns(pl.col("player_id").cast(pl.Int32)),
+    )
+    with pytest.raises(TypeError, match="player_id has mixed dtypes"):
+        P.matchup_drapm(2023, P.regular_matchups(2023, matchups_dir))
 
 
 def test_same_id_dtype_raises_on_mixed_dtypes():
@@ -306,6 +381,24 @@ def test_the_defender_floor_waits_only_under_allow_partial(matchups_dir, tmp_pat
         [2023], tmp_path / "early", matchups_dir=matchups_dir, allow_partial=True
     )
     assert row["partial"] and row["rows"]["wnba_playtype_impact_matchup_drapm"] == 115
+
+
+def test_the_defender_floor_scales_with_games_played(matchups_dir, tmp_path, monkeypatch):
+    monkeypatch.setattr(P, "MIN_DEFENDERS", 10_000)
+    monkeypatch.setattr(P, "regular_games", lambda season, schedule=None: 120)  # 2023 so far
+    monkeypatch.setattr(ST, "regular_games", lambda season, schedule=None: 240)  # 2022's full count
+    _today(monkeypatch, dt.date(2023, 8, 1))
+    with pytest.raises(ValueError, match="115 rows, under its floor 5000"):
+        P.build_wnba_playtype_impact(
+            [2023], tmp_path / "out", matchups_dir=matchups_dir, allow_partial=True
+        )
+    monkeypatch.setattr(
+        P, "MIN_DEFENDERS", 230
+    )  # 230 x 120 / 240 = 115: passes at the scaled floor
+    (row,) = P.build_wnba_playtype_impact(
+        [2023], tmp_path / "ok", matchups_dir=matchups_dir, allow_partial=True
+    )
+    assert row["floor"] == 115 and row["games"] == 120 and row["partial"]
 
 
 def test_a_defender_rated_twice_raises(matchups_dir, monkeypatch):
