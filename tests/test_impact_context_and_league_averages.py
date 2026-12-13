@@ -52,7 +52,7 @@ def _stub(monkeypatch, poss: int) -> None:
     monkeypatch.setattr(
         B,
         "_compile_wnba_season",
-        lambda season, stype, **kw: pl.DataFrame({"game_id": [f"10{season}"], "points": [2]}),
+        lambda season, stype, **kw: pl.DataFrame({"game_id": ["g1"], "points": [2]}),
     )
     monkeypatch.setattr(B, "nba_rapm", lambda p, **kw: _with_poss(rapm, poss))
     monkeypatch.setattr(B, "nba_adj_rapm", lambda p, prior, **kw: _with_poss(adj, poss))
@@ -146,22 +146,87 @@ def _stub(monkeypatch, poss: int) -> None:
 
 def test_impact_carries_rank_context_for_every_ranked_metric(monkeypatch, tmp_path):
     _stub(monkeypatch, poss=100)
-    results = B.build_wnba_player_impact([2025], tmp_path)
+    results = B.build_wnba_player_impact([2025], tmp_path, box_prior_models={})
     df = pl.read_parquet(results[0]["path"])
     for m in IMPACT_RANKED:
         assert df.schema[f"{m}_n"] == pl.Int64
         assert df.schema[f"{m}_rank"] == pl.Float64
         assert df.schema[f"{m}_pct"] == pl.Float64
+    # BB-D38 columns ride last, null for a season with no box prior model.
+    from wnba_model_publish.current_impact import D38_COLUMNS
+
+    assert df.columns[-len(D38_COLUMNS) :] == D38_COLUMNS
+    assert all(df[c].null_count() == df.height for c in D38_COLUMNS)
     # 3 players is under the 10-player rank cohort: ranks null, sample sizes populated.
     assert df["adj_rapm_rank"].null_count() == df.height
     assert df["adj_rapm_n"].to_list() == [200] * df.height
     assert df["d_adj_rapm_n"].to_list() == [100] * df.height
 
 
+def test_d38_columns_fill_regular_season_rows_only(monkeypatch, tmp_path):
+    """With a model for the season: box_prior_columns' values on Regular Season rows, null on
+    Playoffs rows; ages from nba_player_ages; the card names the 1997-2005 rule."""
+    from wnba_model_publish.current_impact import D38_COLUMNS
+
+    _stub(monkeypatch, poss=100)
+    n = len(PLAYERS)
+    seen = {}
+
+    def _cols(poss, lp, lt, bio, model):
+        seen["bio"], seen["model"] = bio, model
+        return pl.DataFrame(
+            {"player_id": _ids(), **{c: [float(i)] * n for i, c in enumerate(D38_COLUMNS)}}
+        )
+
+    monkeypatch.setattr(B, "box_prior_columns", _cols)
+    monkeypatch.setattr(
+        B,
+        "wnba_stats_playerindex",
+        lambda *a, **kw: pl.DataFrame(
+            {"person_id": _ids(), "height": ["6-2"] * n, "position": ["G"] * n}
+        ),
+    )
+    # 2025's biostats lack player 3: her age is 2024's (this run's) plus one
+    monkeypatch.setattr(
+        B,
+        "nba_player_ages",
+        lambda s, **kw: pl.DataFrame(
+            {"player_id": _ids(2), "age": [25.0, 25.0]}
+            if s == "2025"
+            else {"player_id": _ids(), "age": [20.0] * n}
+        ),
+    )
+    model = object()
+    res = B.build_wnba_player_impact([2024, 2025], tmp_path, box_prior_models={2025: model})[-1]
+    df = pl.read_parquet(res["path"])
+    rs, po = (df.filter(pl.col("season_type") == t) for t in ("Regular Season", "Playoffs"))
+    assert rs.height == n and po.height == n and seen["model"] is model
+    assert [rs[c].to_list() for c in D38_COLUMNS] == [[float(i)] * n for i in range(6)]
+    assert all(po[c].null_count() == po.height for c in D38_COLUMNS)
+    assert seen["bio"].sort("player_id")["age"].to_list() == [25.0, 25.0, 21.0]
+    assert "1997-2005 leave-one-season-out" in (tmp_path / B.CARD_NAME).read_text(encoding="utf-8")
+    # a one-season build with no raw store fills her age from a fetch of the season before
+    B.build_wnba_player_impact([2025], tmp_path / "one", box_prior_models={2025: model})
+    assert seen["bio"].sort("player_id")["age"].to_list() == [25.0, 25.0, 21.0]
+    # a team-log game without possessions (a skipped fetch): no BB-D38 from mismatched samples
+    monkeypatch.setattr(
+        B, "_compile_wnba_season", lambda season, stype, **kw: pl.DataFrame({"game_id": ["g2"], "points": [2]})
+    )
+    gap = B.build_wnba_player_impact([2024, 2025], tmp_path / "gap", box_prior_models={2025: model})[-1]
+    rs = pl.read_parquet(gap["path"]).filter(pl.col("season_type") == "Regular Season")
+    assert all(rs[c].null_count() == rs.height for c in D38_COLUMNS)
+
+
+def test_games_without_possessions_spares_the_listed_games():
+    team = pl.DataFrame({"game_id": ["1021800162", "1022400001", "1022400002"]})
+    assert B._games_without_possessions(pl.DataFrame({"game_id": ["1022400001", "1022400002"]}), team) == 0
+    assert B._games_without_possessions(pl.DataFrame({"game_id": ["1022400001"]}), team) == 1
+
+
 def test_league_averages_written_beside_each_season_in_three_formats(monkeypatch, tmp_path):
     # Possessions past every WNBA gate, so each metric with a value has a qualified cohort.
     _stub(monkeypatch, poss=4000)
-    B.build_wnba_player_impact([2024, 2025], tmp_path)
+    B.build_wnba_player_impact([2024, 2025], tmp_path, box_prior_models={})
     boban = {m for m in IMPACT_RANKED if m.startswith("boban_")}
     for season, metrics in ((2024, set(IMPACT_RANKED) - boban), (2025, set(IMPACT_RANKED))):
         stem = tmp_path / f"wnba_player_impact_league_averages_{season}"
@@ -188,7 +253,7 @@ def test_league_averages_ride_the_season_scoped_impact_upload(monkeypatch, tmp_p
     from wnba_data_build.publish import plan_uploads
 
     _stub(monkeypatch, poss=100)
-    B.build_wnba_player_impact([2024, 2025], tmp_path)
+    B.build_wnba_player_impact([2024, 2025], tmp_path, box_prior_models={})
     names = {p.name for p in plan_uploads(tmp_path, [2025])}
     assert {
         f"wnba_player_impact_league_averages_2025.{e}" for e in ("parquet", "csv", "rds")

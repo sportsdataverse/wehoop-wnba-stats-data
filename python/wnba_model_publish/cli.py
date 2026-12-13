@@ -25,6 +25,12 @@ and uploads the built seasons to the release tag. With ``--raw-store-dir``
 pointing at a committed ``wehoop-wnba-stats-raw/wnba_stats/json`` tree the
 build is offline except for the player-variant leaguegamelog call.
 
+``current-impact`` builds the weekly WNBA current rating (``wnba_current_impact_{season}``) offline
+from the committed possessions and raw store, and uploads it with ``--publish``::
+
+    python -m wnba_model_publish current-impact --seasons 2007:2026 --out out/ci \\
+        --raw-store-dir ../wehoop-wnba-stats-raw/wnba_stats/json [--publish | --dry-run]
+
 ``upload`` publishes an already-built directory without recomputing
 anything; with ``--dry-run`` it is fully network-free (hermetic).
 """
@@ -35,7 +41,7 @@ import argparse
 import os
 from pathlib import Path
 
-from wnba_data_build.publish import upload_artifacts
+from wnba_data_build.publish import plan_uploads, upload_artifacts
 
 from . import gates
 from .gates import check_publish_floors
@@ -48,6 +54,15 @@ _IMPACT_RELEASE_NOTES = (
     "Season + Playoffs); stats.wnba.com-sourced; Python-built "
     "by wehoop-wnba-stats-data/python/wnba_model_publish)."
 )
+
+_CURRENT_RELEASE_NOTES = (
+    "WNBA current impact (NM-0407): each player's expected offense / defense impact per 100 "
+    "possessions at opening night and every 7 days after it, from the games before the date "
+    "only (box prior v2 plus a Kalman-filtered deviation; sportsdataverse wnba_current_impact). "
+    "One parquet per season, one row per player per as-of date; Python-built by "
+    "wehoop-wnba-stats-data/python/wnba_model_publish current-impact)."
+)
+
 
 
 def _parse_seasons(spec: str) -> list[int]:
@@ -246,6 +261,28 @@ def build_parser() -> argparse.ArgumentParser:
     cm.add_argument("--tag", default="wnba_player_impact", help="GitHub release tag.")
     cm.add_argument("--repo", default=_REPO_DEFAULT, help="GitHub repo owning the release.")
 
+    ci = sub.add_parser(
+        "current-impact",
+        help="Build (+ upload) the weekly current rating, wnba_current_impact_{season}.parquet.",
+    )
+    ci.add_argument("--seasons", required=True, type=_parse_seasons, help="Calendar seasons to write, 2007 or later.")
+    ci.add_argument("--out", required=True, help="Output directory.")
+    ci.add_argument(
+        "--raw-store-dir",
+        default=os.environ.get("SDV_PY_WNBA_RAW_JSON_DIR") or None,
+        required=not os.environ.get("SDV_PY_WNBA_RAW_JSON_DIR"),
+        help="Committed wehoop-wnba-stats-raw JSON (local dir or http(s) base). Offline only: "
+        "a capture missing from the store fails the run.",
+    )
+    ci.add_argument(
+        "--poss-dir",
+        default=None,
+        help="Possessions directory (default: this repo's wnba_stats/possessions/parquet).",
+    )
+    ci.add_argument("--tag", default="wnba_current_impact", help="GitHub release tag.")
+    ci.add_argument("--publish", action="store_true", help="Upload the built seasons to --tag.")
+    _add_repo_dry(ci)
+
     up = sub.add_parser(
         "upload",
         help="Upload an already-built artifact directory to a release (no recompute; --dry-run is fully network-free).",
@@ -414,6 +451,40 @@ def main(argv=None) -> int:
         from .builders import merge_model_card, published_model_card
 
         merge_model_card(Path(args.dir), _parse_seasons(args.seasons), published_model_card(args.repo, args.tag))
+    elif args.cmd == "current-impact":
+        from .current_impact import POSS_DIR, build_wnba_current_impact
+
+        built = build_wnba_current_impact(
+            args.seasons,
+            args.out,
+            raw_store_dir=args.raw_store_dir,
+            poss_dir=Path(args.poss_dir) if args.poss_dir else POSS_DIR,
+        )
+        if not built:
+            print("current-impact: no season built (no games yet); nothing to publish")
+            return 0
+        if not (args.publish or args.dry_run):
+            print(f"publish: skipped seasons={len(built)} -> {args.out} (pass --publish or --dry-run)")
+            return 0
+        # the uploader picks files by season and extension: another table's files in --out would ride along
+        stray = [
+            f.name
+            for f in plan_uploads(args.out, seasons=[b["season"] for b in built], exts=("parquet", "rds", "csv"))
+            if not f.name.startswith("wnba_current_impact_")
+        ]
+        if stray:
+            raise SystemExit(f"current-impact: {args.out} holds other tables' files {stray[:3]}; use an empty --out")
+        res = upload_artifacts(
+            args.out,
+            args.tag,
+            args.repo,
+            seasons=[b["season"] for b in built],
+            exts=("parquet", "rds", "csv"),
+            notes=_CURRENT_RELEASE_NOTES,
+            dry_run=args.dry_run,
+        )
+        _print_result(res, args.repo, args.tag, args.dry_run)
+        return 1 if res.get("failed") else 0
     elif args.cmd == "upload":
         res = upload_artifacts(
             args.artifacts_dir,

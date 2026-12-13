@@ -375,7 +375,7 @@ Every numbered pipeline stage in `python/` (auto-listed; run subsets with the `s
 - `python/wnba_stats_15_shots_creation.py`
 - `python/wnba_stats_99_schedule_master_creation.py`
 
-Model release tags published from here: `wnba_player_impact`
+Model release tags published from here: `wnba_player_impact`, `wnba_current_impact`
 
 ## License
 
