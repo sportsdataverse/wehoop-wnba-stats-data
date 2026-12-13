@@ -218,7 +218,7 @@ def test_d38_columns_fill_regular_season_rows_only(monkeypatch, tmp_path):
 
 
 def test_games_without_possessions_spares_the_listed_games():
-    team = pl.DataFrame({"game_id": ["1021800162", "1022400001", "1022400002"]})
+    team = pl.DataFrame({"game_id": ["1021800162", "1029800096", "1022400001", "1022400002"]})
     assert B._games_without_possessions(pl.DataFrame({"game_id": ["1022400001", "1022400002"]}), team) == 0
     assert B._games_without_possessions(pl.DataFrame({"game_id": ["1022400001"]}), team) == 1
 
