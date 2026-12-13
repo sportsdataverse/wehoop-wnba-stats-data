@@ -48,7 +48,7 @@ on:
   workflow_dispatch:
     inputs:
       seasons:
-        description: 'Season or inclusive range, calendar years (e.g. 2026 or 2007:2026). Default: the current season.'
+        description: 'Season or inclusive range, calendar years (e.g. 2026 or 2007:2026). Default: the current calendar year, which builds nothing before its first game.'
         required: false
         type: string
       dry_run:
@@ -115,6 +115,9 @@ jobs:
             SEASONS=$(date -u +%Y)
           fi
           echo "SEASONS=$SEASONS" >> "$GITHUB_ENV"
+          # The commit subject's (Start: YYYY End: YYYY) is parsed downstream (CLAUDE.md, Workflows & commits).
+          echo "START_YEAR=${SEASONS%%:*}" >> "$GITHUB_ENV"
+          echo "END_YEAR=${SEASONS##*:}" >> "$GITHUB_ENV"
           echo "building wnba_current_impact for seasons: $SEASONS (dry run: $DRY_RUN)"
 
       - name: Build + publish wnba_current_impact
@@ -145,4 +148,4 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           source scripts/_commit.sh
-          sdv_commit_push "WNBA Current Impact Update (Seasons: ${SEASONS})" wnba_stats/current_impact
+          sdv_commit_push "WNBA Current Impact Update (Start: ${START_YEAR} End: ${END_YEAR})" wnba_stats/current_impact

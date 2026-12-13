@@ -375,6 +375,10 @@ possessions and `models/box_prior_v2.json` only), so it is scheduled in CI (`dai
   `WEHOOP_WNBA_STATS_RAW_ROOT`. Draft is **excluded**
   (annual `0 8 15 4 *` / `16` in `annual_wnba_stats_draft.yml`; draft endpoint defaults to
   `most_recent_wnba_season() - 1` since `Season=current` returns 0 rows). Auth via `SDV_GH_TOKEN`.
+- `.github/workflows/daily_wnba_current_impact.yml` — `workflow_run` after each successful `Update WNBA Stats Data`
+  compile, May-October (NM-0432): builds the current season's `wnba_current_impact`, publishes it and commits its parquet
+  to `wnba_stats/current_impact/parquet` as `WNBA Current Impact Update (Start: YYYY End: YYYY)`. A dispatch defaults
+  to a dry run. Offline: no stats.wnba.com call.
 - Each parser tees output to `logs/wehoop_wnba_stats_*_logfile_<year>.log`; the processor emits
   **two separate commits per season** (data update, then log update). The
   `(Start: YYYY End: YYYY)` subject substring is **load-bearing** for downstream year parsing — do not reword.
