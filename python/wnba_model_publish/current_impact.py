@@ -435,7 +435,7 @@ def build_wnba_current_impact(
             )
         )
         last = f.filter(pl.col("as_of") == dates[s][-1]).height
-        early = s in live and (dates[s][-1] - dates[s][0]).days < EARLY_DAYS
+        early = s in live and (_today() - dates[s][0]).days < EARLY_DAYS
         if not early and last < MIN_PLAYERS_LAST_DATE:
             raise ValueError(
                 f"season {s}: {last} players on {dates[s][-1]}, under {MIN_PLAYERS_LAST_DATE}; not written"

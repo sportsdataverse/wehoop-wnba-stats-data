@@ -340,3 +340,15 @@ def test_the_cli_parses_current_impact():
         ["current-impact", "--seasons", "2007:2026", "--out", "o", "--raw-store-dir", "r"]
     )
     assert a.seasons == list(range(2007, 2027)) and a.tag == "wnba_current_impact" and not a.publish
+
+
+def test_publish_refuses_an_out_dir_holding_other_tables(monkeypatch, tmp_path):
+    from wnba_model_publish import cli
+
+    for stem in ("wnba_current_impact_2015", "wnba_player_impact_2015"):
+        (tmp_path / f"{stem}.parquet").write_bytes(b"PAR1")
+    built = [{"season": 2015, "rows": 1, "path": tmp_path / "wnba_current_impact_2015.parquet"}]
+    monkeypatch.setattr(C, "build_wnba_current_impact", lambda *a, **k: built)
+    argv = ["current-impact", "--seasons", "2015", "--out", str(tmp_path), "--raw-store-dir", str(tmp_path), "--dry-run"]
+    with pytest.raises(SystemExit, match="other tables"):
+        cli.main(argv)

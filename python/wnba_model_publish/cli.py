@@ -41,7 +41,7 @@ import argparse
 import os
 from pathlib import Path
 
-from wnba_data_build.publish import upload_artifacts
+from wnba_data_build.publish import plan_uploads, upload_artifacts
 
 from . import gates
 from .gates import check_publish_floors
@@ -466,6 +466,14 @@ def main(argv=None) -> int:
         if not (args.publish or args.dry_run):
             print(f"publish: skipped seasons={len(built)} -> {args.out} (pass --publish or --dry-run)")
             return 0
+        # the uploader picks files by season and extension: another table's files in --out would ride along
+        stray = [
+            f.name
+            for f in plan_uploads(args.out, seasons=[b["season"] for b in built], exts=("parquet", "rds", "csv"))
+            if not f.name.startswith("wnba_current_impact_")
+        ]
+        if stray:
+            raise SystemExit(f"current-impact: {args.out} holds other tables' files {stray[:3]}; use an empty --out")
         res = upload_artifacts(
             args.out,
             args.tag,
