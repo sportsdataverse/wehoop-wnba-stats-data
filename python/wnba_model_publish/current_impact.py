@@ -23,7 +23,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 import polars as pl
 from sportsdataverse._rds import write_rds
@@ -56,8 +56,17 @@ NO_PLAYER_LINES = frozenset({"1021800162"})
 #: has no lineups for (checked 2026-12-13 over 2005-2026 against wehoop-wnba-stats-raw).
 NO_POSSESSIONS = NO_PLAYER_LINES | {"1020600130"}
 #: A season's file must list at least this many players on its last as-of date (a WNBA season rates
-#: about 150; the 2020 bubble 144), so a near-empty build fails instead of uploading.
+#: about 150; the 2020 bubble 144), so a near-empty build fails instead of uploading. Not checked for the
+#: season in progress (its first weeks list fewer).
 MIN_PLAYERS_LAST_DATE = 100
+#: A player missing from a season's biostats takes her latest earlier season's age plus the gap, up to this
+#: many seasons back.
+AGE_LOOKBACK = 3
+#: The newest season is in progress while its last team-log game is at most this many days before the run.
+IN_SEASON_DAYS = 7
+#: In the season in progress, at most this many game days at the end of the team log may lack possessions
+#: (possessions are built a day behind); more, or any gap in a finished season, raises.
+TAIL_GAME_DAYS = 2
 
 #: BB-D38 columns ``wnba_player_impact`` appends to its Regular Season rows (:func:`box_prior_columns`).
 D38_COLUMNS = ["o_box_prior", "d_box_prior", "box_prior", "o_reml_rapm", "d_reml_rapm", "reml_rapm"]
@@ -153,17 +162,52 @@ def _height(h: object) -> Optional[float]:
         return None
 
 
+def filled_ages(season: int, ages_of: Callable[[int], Optional[pl.DataFrame]]) -> pl.DataFrame:
+    """``player_id, age`` for ``season``: her own, else her latest earlier season's (up to :data:`AGE_LOOKBACK`
+    back) plus the gap. ``ages_of(year)`` gives that season's ``player_id, age`` rows, or None.
+
+    sportsdataverse-py ``tools/fit_box_prior_v2.py`` (whose priors the gate scored) fills from the nearest
+    captured season in either direction, with no limit; this reads earlier seasons only, so a season's file
+    never depends on later seasons. A player with no age in her season or the three before stays null."""
+    frames = []
+    for k in range(AGE_LOOKBACK + 1):
+        a = ages_of(season - k)
+        if a is not None and a.height:
+            frames.append(
+                a.select(
+                    pl.col("player_id").cast(pl.Int64),
+                    (pl.col("age").cast(pl.Float64) + k).alias("age"),
+                    pl.lit(k).alias("k"),
+                ).drop_nulls("age")
+            )
+    if not frames:
+        return pl.DataFrame(schema={"player_id": pl.Int64, "age": pl.Float64})
+    return (
+        pl.concat(frames).sort("k").unique("player_id", keep="first", maintain_order=True).drop("k")
+    )
+
+
 def season_bio(season: int, raw: str) -> pl.DataFrame:
-    """``player_id, age, height_in, position_num`` from the season's ``leaguedashplayerbiostats`` and
-    ``playerindex`` in the raw store (:func:`bio_frame`)."""
-    ages = _store("leaguedashplayerbiostats", season, "regular-season_totals", raw)
-    return bio_frame(ages, _store("playerindex", season, None, raw))
+    """``player_id, age, height_in, position_num`` from the raw store: :func:`filled_ages` over
+    ``leaguedashplayerbiostats`` and the season's ``playerindex`` (:func:`bio_frame`)."""
+
+    own = _store("leaguedashplayerbiostats", season, "regular-season_totals", raw)
+
+    def ages_of(y: int) -> Optional[pl.DataFrame]:
+        if y == season:
+            return own
+        return nba_raw_store_season_frame(
+            "leaguedashplayerbiostats", y, "regular-season_totals", raw_store_dir=raw
+        )
+
+    return bio_frame(filled_ages(season, ages_of), _store("playerindex", season, None, raw))
 
 
 def bio_frame(ages: pl.DataFrame, idx: pl.DataFrame) -> pl.DataFrame:
     """``player_id, age, height_in, position_num`` from ``player_id, age`` rows and a ``playerindex`` frame.
 
-    A player missing from the ages gets a null age (the prior centers it at 27)."""
+    A player missing from the ages gets a null age (the prior centers it at 27). Height and position are
+    the season's own ``playerindex`` (the fit tool read its newest season's), null where it has none."""
     id_col = "person_id" if "person_id" in idx.columns else "player_id"
     static = idx.select(
         pl.col(id_col).cast(pl.Int64).alias("player_id"),
@@ -214,12 +258,15 @@ def box_prior_columns(
 
 
 def regular_possessions(
-    season: int, poss_dir: Path, game_dates: pl.DataFrame
+    season: int, poss_dir: Path, game_dates: pl.DataFrame, *, allow_tail: bool = False
 ) -> Optional[pl.DataFrame]:
     """The season's regular-season possessions with a full lineup and points, dated; ``None`` if no file.
 
     Raises ``ValueError`` when a possession game is not in the team log, or a team-log game has no
-    possessions (a stale or partial possessions file) other than :data:`NO_POSSESSIONS`.
+    possessions (a stale or partial possessions file) other than :data:`NO_POSSESSIONS`. With
+    ``allow_tail`` (the season in progress), team-log games on up to :data:`TAIL_GAME_DAYS` game days
+    after the last possession day are left out with a warning instead: possessions are built a day behind
+    the team log.
     """
     f = Path(poss_dir) / f"wnba_possessions_{season}.parquet"
     if not f.exists():
@@ -237,6 +284,21 @@ def regular_possessions(
     missing = game_dates.join(p.select("game_id").unique(), on="game_id", how="anti").filter(
         ~pl.col("game_id").str.zfill(10).is_in(list(NO_POSSESSIONS))
     )
+    last = game_dates.join(p.select("game_id").unique(), on="game_id")["game_date"].max()
+    tail = (
+        allow_tail
+        and missing.height
+        and last is not None
+        and missing["game_date"].min() > last
+        and missing["game_date"].n_unique() <= TAIL_GAME_DAYS
+    )
+    if tail:
+        print(
+            f"::warning::season {season}: {missing.height} team-log games after {last} have no possessions "
+            "yet; rated through it",
+            flush=True,
+        )
+        missing = missing.head(0)
     if missing.height:
         raise ValueError(
             f"season {season}: {missing.height} team-log games have no possessions, the latest "
@@ -251,8 +313,15 @@ def eval_dates(game_dates: pl.Series) -> list[dt.date]:
     """Opening night, every :data:`STEP_DAYS` days after it, and the day after the last game day so far
     (a rating reads games before its date: without it the season's last days would never be read)."""
     d0, d1 = game_dates.min(), game_dates.max()
-    out = [d0 + dt.timedelta(days=k) for k in range(0, (d1 - d0).days + 1, STEP_DAYS)]
-    return out if out[-1] > d1 else [*out, d1 + dt.timedelta(days=1)]
+    # the last date moves each week in season: a week's day-after date is replaced by the next week's
+    return [
+        *(d0 + dt.timedelta(days=k) for k in range(0, (d1 - d0).days + 1, STEP_DAYS)),
+        d1 + dt.timedelta(days=1),
+    ]
+
+
+def _today() -> dt.date:
+    return dt.date.today()
 
 
 def build_wnba_current_impact(
@@ -312,13 +381,18 @@ def build_wnba_current_impact(
         raise ValueError(f"no box prior model for seasons {missing}")
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
+    live: set[int] = (
+        set()
+    )  # the season in progress (newest written, last game within IN_SEASON_DAYS)
 
     def season(s: int) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
         lp, lt = season_logs(s, raw_store_dir)
         dates = lt.select(
             "game_id", pl.col("game_date").cast(pl.Utf8).str.slice(0, 10).str.to_date()
         ).unique("game_id")
-        poss = regular_possessions(s, poss_dir, dates)
+        if s == want[-1] and (_today() - dates["game_date"].max()).days <= IN_SEASON_DAYS:
+            live.add(s)
+        poss = regular_possessions(s, poss_dir, dates, allow_tail=s in live)
         if poss is None or poss.height == 0:
             raise ValueError(f"season {s} has no regular-season possessions in {poss_dir}")
         return poss.select(_KEEP), lp, lt
@@ -358,7 +432,7 @@ def build_wnba_current_impact(
             )
         )
         last = f.filter(pl.col("as_of") == dates[s][-1]).height
-        if last < MIN_PLAYERS_LAST_DATE:
+        if s not in live and last < MIN_PLAYERS_LAST_DATE:
             raise ValueError(
                 f"season {s}: {last} players on {dates[s][-1]}, under {MIN_PLAYERS_LAST_DATE}; not written"
             )

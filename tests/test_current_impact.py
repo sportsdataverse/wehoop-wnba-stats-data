@@ -197,16 +197,68 @@ def test_only_a_known_forfeit_may_lack_player_lines(store, monkeypatch):
     assert gid in set(t["game_id"]) and gid not in set(p["game_id"])
 
 
+def _drop_poss(store, season: int, keep) -> None:
+    f = store[1] / f"wnba_possessions_{season}.parquet"
+    gone = _game_ids(store[0], season, lambda d: not keep(str(d["GAME_DATE"])[:10]))
+    pl.read_parquet(f).filter(~pl.col("game_id").cast(pl.Utf8).is_in(sorted(gone))).write_parquet(f)
+
+
+def _dates_of(raw, season: int) -> set[str]:
+    doc = json.loads(
+        (raw / "leaguegamelog" / str(season) / "regular-season.json").read_text(encoding="utf-8")
+    )
+    rs = doc["resultSets"][0]
+    return {str(r[rs["headers"].index("GAME_DATE")])[:10] for r in rs["rowSet"]}
+
+
+def test_the_season_in_progress_rates_through_its_last_possession_day(
+    models, store, tmp_path, capsys, monkeypatch
+):
+    """Possessions a game day behind the team log (the weekly run's normal case): rated through the last
+    day with possessions, with a warning. The same file for a finished season (run later) raises, and
+    more than TAIL_GAME_DAYS missing game days raise in season too."""
+    _drop_poss(store, 2015, lambda d: d < "2015-06-16")  # the fixture's last game day, Jun 16
+    with pytest.raises(ValueError, match="no possessions, the latest 2015-06-16"):
+        _build(models, store, tmp_path / "done")  # run today: 2015 is finished
+    monkeypatch.setattr(C, "_today", lambda: dt.date(2015, 6, 17))
+    (res,) = _build(models, store, tmp_path / "out")
+    dates = pl.read_parquet(res["path"])["as_of"].unique().sort().to_list()
+    assert dates[-1] == dt.date(2015, 6, 15)
+    assert "after 2015-06-14 have no possessions yet" in capsys.readouterr().out
+    _drop_poss(store, 2015, lambda d: d < "2015-06-12")  # Jun 12, 14, 16: three game days
+    with pytest.raises(ValueError, match="3 team-log games|team-log games have no possessions"):
+        _build(models, store, tmp_path / "long")
+
+
 def test_a_stale_possessions_file_raises(models, store, tmp_path):
-    """Possessions that stop before the team log does would silently end the ratings early."""
-    f = store[1] / "wnba_possessions_2015.parquet"
-    p = pl.read_parquet(f)
-    late = _game_ids(store[0], 2015, lambda d: str(d["GAME_DATE"])[:10] >= "2015-06-16")
-    p.filter(~pl.col("game_id").cast(pl.Utf8).is_in(sorted(late))).write_parquet(f)
+    """A gap inside the season, or any gap in a finished season, is a stale or partial possessions file."""
+    _drop_poss(store, 2015, lambda d: d != "2015-06-11")
     with pytest.raises(
-        ValueError, match="team-log games have no possessions, the latest 2015-06-16"
+        ValueError, match="team-log games have no possessions, the latest 2015-06-11"
     ):
-        _build(models, store, tmp_path / "out")
+        _build(models, store, tmp_path / "a")
+    shutil.copytree(FX / "possessions", store[1], dirs_exist_ok=True)
+    end14 = max(_dates_of(store[0], 2014))
+    _drop_poss(store, 2014, lambda d: d < end14)
+    with pytest.raises(
+        ValueError, match=f"season 2014: .* team-log games have no possessions, the latest {end14}"
+    ):
+        _build(models, store, tmp_path / "b")
+
+
+def test_ages_fill_from_her_latest_earlier_season():
+    """Her own age, else her latest earlier season's plus the gap, three seasons back at most."""
+    frames = {
+        2015: pl.DataFrame({"player_id": [1], "age": [30.0]}),
+        2014: pl.DataFrame({"player_id": [1, 2], "age": [29.0, 24.0]}),
+        2012: pl.DataFrame({"player_id": [3, 2], "age": [21.0, 20.0]}),
+        2011: pl.DataFrame({"player_id": [5], "age": [30.0]}),
+        2016: pl.DataFrame({"player_id": [4], "age": [26.0]}),
+    }
+    got = C.filled_ages(2015, frames.get).sort("player_id")
+    # 2 takes 2014's 24+1 (not 2012's 20+3); 4 appears only later and 5 four seasons back: neither read
+    assert got.rows() == [(1, 30.0), (2, 25.0), (3, 24.0)]
+    assert C.filled_ages(1997, lambda y: None).height == 0
 
 
 def test_the_prior_reads_only_box_lines_before_the_date(models, store, tmp_path):
@@ -240,6 +292,10 @@ def test_a_near_empty_season_is_not_written(models, store, tmp_path, monkeypatch
     with pytest.raises(ValueError, match="under 10000; not written"):
         _build(models, store, tmp_path / "out")
     assert not list((tmp_path / "out").glob("wnba_current_impact_*"))
+    monkeypatch.setattr(
+        C, "_today", lambda: dt.date(2015, 6, 17)
+    )  # in progress: early weeks list fewer
+    assert _build(models, store, tmp_path / "live")[0]["rows"] > 0
 
 
 def test_d38_columns_on_real_2015_box_lines(models, store, monkeypatch):

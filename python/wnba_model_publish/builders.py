@@ -95,7 +95,13 @@ from sportsdataverse.wnba.wnba_stats import (
 )
 from wnba_data_build.io import RDS_CLASS
 
-from .current_impact import D38_COLUMNS, bio_frame, box_prior_columns, load_box_prior_models
+from .current_impact import (
+    D38_COLUMNS,
+    bio_frame,
+    box_prior_columns,
+    filled_ages,
+    load_box_prior_models,
+)
 
 _LOG = logging.getLogger(__name__)
 
@@ -388,9 +394,15 @@ def _write_model_card(
             "box_prior_v2": (
                 "BB-D38, Regular Season rows only (null on Playoffs rows): o_box_prior / "
                 "d_box_prior / box_prior = sportsdataverse.nba.nba_box_prior.apply_box_prior "
-                "with the season's walk-forward model (models/box_prior_v2.json, fitted by "
-                "sportsdataverse-py tools/fit_box_prior_v2.py --league wnba on earlier seasons "
-                "only) at the WNBA padding; o_reml_rapm / d_reml_rapm / reml_rapm = "
+                "with the season's model (models/box_prior_v2.json, fitted by sportsdataverse-py "
+                "tools/fit_box_prior_v2.py --league wnba): from 2006 walk-forward, fitted on "
+                "earlier seasons only; 1997-2005 leave-one-season-out, fitted on every other "
+                "season through 2026 (too few earlier seasons). Its inputs: box lines at the WNBA "
+                "padding; age, when the season's biostats lack her, filled from her latest of the "
+                "three earlier seasons (the fit filled from the nearest season either way); height "
+                "and position from the season's playerindex (the fit read 2026's); for 1997-2000 the "
+                "repaired team turnovers (the fit used the raw ones). "
+                "o_reml_rapm / d_reml_rapm / reml_rapm = "
                 "sportsdataverse.nba.nba_reml_rapm(penalty='fixed', league_id='10'): RAPM "
                 "shrunk toward that prior at the WNBA adjusted-RAPM penalty. Per 100, d "
                 "positive = good defense."
@@ -1157,7 +1169,20 @@ def build_wnba_player_impact(
         # Season rows only, appended last so every earlier column keeps its place.
         model = models.get(season)
         if model is not None and d38_in is not None:
-            bio = bio_frame(age_frames[-1], _playerindex(season=s_str, league_id=_WNBA_LEAGUE_ID))
+            built = {int(a["season"][0]): a for a in age_frames if a.height}
+
+            def ages_of(y: int, built=built) -> Optional[pl.DataFrame]:
+                # earlier seasons (this run's, else the raw store; never a live call) fill a missing age
+                if y in built or not raw_store_dir:
+                    return built.get(y)
+                return nba_raw_store_season_frame(
+                    "leaguedashplayerbiostats", y, "regular-season_totals", raw_store_dir=raw_store_dir
+                )
+
+            bio = bio_frame(
+                filled_ages(season, ages_of),
+                _playerindex(season=s_str, league_id=_WNBA_LEAGUE_ID),
+            )
             d38 = box_prior_columns(*d38_in, bio, model)
             d38 = d38.with_columns(pl.lit("Regular Season").alias("season_type"))
         else:
@@ -1167,7 +1192,8 @@ def build_wnba_player_impact(
                 | {c: pl.Float64 for c in D38_COLUMNS}
             )
         joined = impact.join(d38, on=["player_id", "season_type"], how="left")
-        assert joined.height == impact.height, "BB-D38 join changed the row count"
+        if joined.height != impact.height:
+            raise ValueError(f"impact: season={season} BB-D38 join changed the row count")
         impact = joined
 
         # Track what was ACTUALLY built (not merely requested) for the model
