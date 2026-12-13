@@ -146,12 +146,17 @@ def _stub(monkeypatch, poss: int) -> None:
 
 def test_impact_carries_rank_context_for_every_ranked_metric(monkeypatch, tmp_path):
     _stub(monkeypatch, poss=100)
-    results = B.build_wnba_player_impact([2025], tmp_path)
+    results = B.build_wnba_player_impact([2025], tmp_path, box_prior_models={})
     df = pl.read_parquet(results[0]["path"])
     for m in IMPACT_RANKED:
         assert df.schema[f"{m}_n"] == pl.Int64
         assert df.schema[f"{m}_rank"] == pl.Float64
         assert df.schema[f"{m}_pct"] == pl.Float64
+    # BB-D38 columns ride last, null for a season with no box prior model.
+    from wnba_model_publish.current_impact import D38_COLUMNS
+
+    assert df.columns[-len(D38_COLUMNS) :] == D38_COLUMNS
+    assert all(df[c].null_count() == df.height for c in D38_COLUMNS)
     # 3 players is under the 10-player rank cohort: ranks null, sample sizes populated.
     assert df["adj_rapm_rank"].null_count() == df.height
     assert df["adj_rapm_n"].to_list() == [200] * df.height
@@ -161,7 +166,7 @@ def test_impact_carries_rank_context_for_every_ranked_metric(monkeypatch, tmp_pa
 def test_league_averages_written_beside_each_season_in_three_formats(monkeypatch, tmp_path):
     # Possessions past every WNBA gate, so each metric with a value has a qualified cohort.
     _stub(monkeypatch, poss=4000)
-    B.build_wnba_player_impact([2024, 2025], tmp_path)
+    B.build_wnba_player_impact([2024, 2025], tmp_path, box_prior_models={})
     boban = {m for m in IMPACT_RANKED if m.startswith("boban_")}
     for season, metrics in ((2024, set(IMPACT_RANKED) - boban), (2025, set(IMPACT_RANKED))):
         stem = tmp_path / f"wnba_player_impact_league_averages_{season}"
@@ -188,7 +193,7 @@ def test_league_averages_ride_the_season_scoped_impact_upload(monkeypatch, tmp_p
     from wnba_data_build.publish import plan_uploads
 
     _stub(monkeypatch, poss=100)
-    B.build_wnba_player_impact([2024, 2025], tmp_path)
+    B.build_wnba_player_impact([2024, 2025], tmp_path, box_prior_models={})
     names = {p.name for p in plan_uploads(tmp_path, [2025])}
     assert {
         f"wnba_player_impact_league_averages_2025.{e}" for e in ("parquet", "csv", "rds")

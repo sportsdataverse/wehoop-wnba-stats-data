@@ -28,9 +28,14 @@ from typing import Optional
 import polars as pl
 from sportsdataverse._rds import write_rds
 from sportsdataverse.nba import nba_raw_store_season_frame
-from sportsdataverse.nba.nba_box_prior import BoxPriorModel
+from sportsdataverse.nba.nba_box_prior import BoxPriorModel, apply_box_prior, box_prior_features
 from sportsdataverse.nba.nba_player_positions import _position_to_num
-from sportsdataverse.wnba.wnba_current_impact import wnba_current_impact, wnba_current_impact_prior
+from sportsdataverse.nba.nba_reml_rapm import nba_reml_rapm
+from sportsdataverse.wnba.wnba_current_impact import (
+    WNBA_BOX_PRIOR_PAD_POSS,
+    wnba_current_impact,
+    wnba_current_impact_prior,
+)
 from wnba_data_build.io import RDS_CLASS
 
 REPO = Path(__file__).resolve().parents[2]
@@ -45,6 +50,17 @@ STEP_DAYS = 7
 ACTIVE_DAYS = 365
 #: Regular-season game ids (league 10, season type 2).
 RS_PREFIX = "102"
+#: Team-log games with no player lines: the Aces' forfeit at Washington, Aug 3 2018.
+NO_PLAYER_LINES = frozenset({"1021800162"})
+#: Team-log games with no compiled possessions: that forfeit, and one 2006 game the possession compile
+#: has no lineups for (checked 2026-12-13 over 2005-2026 against wehoop-wnba-stats-raw).
+NO_POSSESSIONS = NO_PLAYER_LINES | {"1020600130"}
+#: A season's file must list at least this many players on its last as-of date (a WNBA season rates
+#: about 150; the 2020 bubble 144), so a near-empty build fails instead of uploading.
+MIN_PLAYERS_LAST_DATE = 100
+
+#: BB-D38 columns ``wnba_player_impact`` appends to its Regular Season rows (:func:`box_prior_columns`).
+D38_COLUMNS = ["o_box_prior", "d_box_prior", "box_prior", "o_reml_rapm", "d_reml_rapm", "reml_rapm"]
 
 _OFF = [f"off_player_{i}" for i in range(1, 6)]
 _DEF = [f"def_player_{i}" for i in range(1, 6)]
@@ -104,10 +120,10 @@ def _store(endpoint: str, season: int, variant: Optional[str], raw: str) -> pl.D
 def season_logs(season: int, raw: str) -> tuple[pl.DataFrame, pl.DataFrame]:
     """``(player, team)`` regular-season ``leaguegamelog`` lines for a season, ids typed.
 
-    Raises ``ValueError`` when the player log ends before the team log: the player capture is stale
+    Raises ``ValueError`` when a team-log game has no player lines: the player capture is stale
     (wehoop-wnba-stats-raw's 2026 player log once stopped at Jul 22 while the team log ran to Sep 24), and a
-    box prior built from it would silently drop every later game. A game missing from the player log alone
-    is not staleness: a forfeit (the Aces', Aug 2018) has team lines and no player lines.
+    box prior built from it would silently drop every later game. :data:`NO_PLAYER_LINES` (a forfeit) is
+    the known exception.
     """
     p = _store("leaguegamelog", season, "regular-season_p", raw)
     t = _store("leaguegamelog", season, "regular-season", raw)
@@ -117,11 +133,14 @@ def season_logs(season: int, raw: str) -> tuple[pl.DataFrame, pl.DataFrame]:
         pl.col("team_id").cast(pl.Int64),
     )
     t = t.with_columns(pl.col("game_id").cast(pl.Utf8), pl.col("team_id").cast(pl.Int64))
-    last_p, last_t = str(p["game_date"].max())[:10], str(t["game_date"].max())[:10]
-    if last_p < last_t:
+    gone = t.filter(
+        ~pl.col("game_id").is_in(p["game_id"].unique().implode())
+        & ~pl.col("game_id").str.zfill(10).is_in(list(NO_PLAYER_LINES))
+    )
+    if gone.height:
         raise ValueError(
-            f"season {season}: the player leaguegamelog ends {last_p}, the team log {last_t}; "
-            "refresh regular-season_p.json in the raw store"
+            f"season {season}: {gone['game_id'].n_unique()} team-log games have no player lines, the latest "
+            f"{str(gone['game_date'].max())[:10]}; refresh regular-season_p.json in the raw store"
         )
     return p, t
 
@@ -136,8 +155,15 @@ def _height(h: object) -> Optional[float]:
 
 def season_bio(season: int, raw: str) -> pl.DataFrame:
     """``player_id, age, height_in, position_num`` from the season's ``leaguedashplayerbiostats`` and
-    ``playerindex``. A player missing from the bio stats gets a null age (the prior centres it at 27)."""
-    idx = _store("playerindex", season, None, raw)
+    ``playerindex`` in the raw store (:func:`bio_frame`)."""
+    ages = _store("leaguedashplayerbiostats", season, "regular-season_totals", raw)
+    return bio_frame(ages, _store("playerindex", season, None, raw))
+
+
+def bio_frame(ages: pl.DataFrame, idx: pl.DataFrame) -> pl.DataFrame:
+    """``player_id, age, height_in, position_num`` from ``player_id, age`` rows and a ``playerindex`` frame.
+
+    A player missing from the ages gets a null age (the prior centers it at 27)."""
     id_col = "person_id" if "person_id" in idx.columns else "player_id"
     static = idx.select(
         pl.col(id_col).cast(pl.Int64).alias("player_id"),
@@ -146,27 +172,75 @@ def season_bio(season: int, raw: str) -> pl.DataFrame:
         .map_elements(_position_to_num, return_dtype=pl.Float64)
         .alias("position_num"),
     ).unique("player_id", keep="first", maintain_order=True)
-    ages = (
-        _store("leaguedashplayerbiostats", season, "regular-season_totals", raw)
-        .select(pl.col("player_id").cast(pl.Int64), pl.col("age").cast(pl.Float64))
-        .unique("player_id", keep="first", maintain_order=True)
+    ages = ages.select(pl.col("player_id").cast(pl.Int64), pl.col("age").cast(pl.Float64)).unique(
+        "player_id", keep="first", maintain_order=True
     )
     return static.join(ages, on="player_id", how="full", coalesce=True)
+
+
+def box_prior_columns(
+    poss: pl.DataFrame,
+    player_logs: pl.DataFrame,
+    team_logs: pl.DataFrame,
+    bio: pl.DataFrame,
+    model: BoxPriorModel,
+) -> pl.DataFrame:
+    """The BB-D38 columns for one regular season: ``player_id`` + :data:`D38_COLUMNS`.
+
+    The box prior v2 on the season's box lines (WNBA padding), and ``nba_reml_rapm(penalty="fixed")``:
+    RAPM shrunk toward it at the WNBA adjusted-RAPM penalty (the ``v2_fixed`` rule the WNBA box-prior
+    gate measured, sportsdataverse-py ``tests/fixtures/wnba_box_prior_v2``). Per 100, ``d`` positive =
+    good defense.
+    """
+    poss = poss.with_columns(pl.col("game_id").cast(pl.Utf8))
+    poss = poss.filter(pl.col("game_id").str.starts_with(RS_PREFIX)).drop_nulls(
+        ["points", *_OFF, *_DEF]
+    )
+    feats = box_prior_features(player_logs, team_logs, poss, bio, pad_poss=WNBA_BOX_PRIOR_PAD_POSS)
+    prior = apply_box_prior(feats, model)
+    pd_ = {r[0]: (r[1], r[2]) for r in prior.select("player_id", "o_prior", "d_prior").iter_rows()}
+    rating = nba_reml_rapm(poss, pd_, penalty="fixed", league_id="10")
+    return prior.select(
+        "player_id",
+        pl.col("o_prior").alias("o_box_prior"),
+        pl.col("d_prior").alias("d_box_prior"),
+        "box_prior",
+    ).join(
+        rating.select("player_id", "o_reml_rapm", "d_reml_rapm", "reml_rapm"),
+        on="player_id",
+        how="full",
+        coalesce=True,
+    )
 
 
 def regular_possessions(
     season: int, poss_dir: Path, game_dates: pl.DataFrame
 ) -> Optional[pl.DataFrame]:
-    """The season's regular-season possessions with a full lineup and points, dated; ``None`` if no file."""
+    """The season's regular-season possessions with a full lineup and points, dated; ``None`` if no file.
+
+    Raises ``ValueError`` when a possession game is not in the team log, or a team-log game has no
+    possessions (a stale or partial possessions file) other than :data:`NO_POSSESSIONS`.
+    """
     f = Path(poss_dir) / f"wnba_possessions_{season}.parquet"
     if not f.exists():
         return None
-    p = pl.read_parquet(f).with_columns(pl.col("game_id").cast(pl.Utf8))
+    p = pl.read_parquet(f).with_columns(
+        pl.col("game_id").cast(pl.Utf8),
+        *[pl.col(c).cast(pl.Int64) for c in (*_OFF, *_DEF, "offense_team_id", "defense_team_id")],
+    )
     p = p.filter(pl.col("game_id").str.starts_with(RS_PREFIX)).drop_nulls(["points", *_OFF, *_DEF])
     undated = p.join(game_dates, on="game_id", how="anti")["game_id"].n_unique()
     if undated:
         raise ValueError(
             f"season {season}: {undated} possession games are not in the leaguegamelog"
+        )
+    missing = game_dates.join(p.select("game_id").unique(), on="game_id", how="anti").filter(
+        ~pl.col("game_id").str.zfill(10).is_in(list(NO_POSSESSIONS))
+    )
+    if missing.height:
+        raise ValueError(
+            f"season {season}: {missing.height} team-log games have no possessions, the latest "
+            f"{missing['game_date'].max()}; rebuild wnba_possessions_{season}.parquet"
         )
     return p.join(game_dates, on="game_id", how="inner").with_columns(
         pl.lit(season, pl.Int64).alias("season")
@@ -174,9 +248,11 @@ def regular_possessions(
 
 
 def eval_dates(game_dates: pl.Series) -> list[dt.date]:
-    """Opening night, then every :data:`STEP_DAYS` days through the season's last game day."""
+    """Opening night, every :data:`STEP_DAYS` days after it, and the day after the last game day so far
+    (a rating reads games before its date: without it the season's last days would never be read)."""
     d0, d1 = game_dates.min(), game_dates.max()
-    return [d0 + dt.timedelta(days=k) for k in range(0, (d1 - d0).days + 1, STEP_DAYS)]
+    out = [d0 + dt.timedelta(days=k) for k in range(0, (d1 - d0).days + 1, STEP_DAYS)]
+    return out if out[-1] > d1 else [*out, d1 + dt.timedelta(days=1)]
 
 
 def build_wnba_current_impact(
@@ -200,8 +276,9 @@ def build_wnba_current_impact(
         seasons: Calendar seasons to write (2007 or later); each needs a box prior model.
         out_dir: Output directory.
         raw_store_dir: Committed wehoop-wnba-stats-raw ``wnba_stats/json`` (local dir or http(s) base).
-        poss_dir: The committed possessions directory. Only the newest season may lack a file (not started
-            yet): it is then not written. A missing earlier season raises ``ValueError``.
+        poss_dir: The committed possessions directory. Only the newest season may lack regular-season
+            possessions (no file, or no rows: not started yet); it is then not written. A missing earlier
+            season raises ``ValueError``.
         models: ``{season: BoxPriorModel}``; default :func:`load_box_prior_models`.
         start: The filter's first season (the season before it is read for the window prior).
 
@@ -215,7 +292,16 @@ def build_wnba_current_impact(
             f"seasons start at {want[0]}; the filter's first season {start} is warm-up only"
         )
     newest = want[-1]
-    if not (Path(poss_dir) / f"wnba_possessions_{newest}.parquet").exists():
+    nf = Path(poss_dir) / f"wnba_possessions_{newest}.parquet"
+    started = nf.exists() and (
+        pl.scan_parquet(nf)
+        .filter(pl.col("game_id").cast(pl.Utf8).str.starts_with(RS_PREFIX))
+        .select(pl.len())
+        .collect()
+        .item()
+        > 0
+    )
+    if not started:
         print(f"current-impact: season={newest} has no possessions yet; not written", flush=True)
         want = [w for w in want if w != newest]
         if not want:
@@ -271,6 +357,11 @@ def build_wnba_current_impact(
                 pl.lit(s, pl.Int64).alias("season"),
             )
         )
+        last = f.filter(pl.col("as_of") == dates[s][-1]).height
+        if last < MIN_PLAYERS_LAST_DATE:
+            raise ValueError(
+                f"season {s}: {last} players on {dates[s][-1]}, under {MIN_PLAYERS_LAST_DATE}; not written"
+            )
         path = out_dir / f"wnba_current_impact_{s}.parquet"
         f.write_parquet(path)
         f.write_csv(path.with_suffix(".csv"))

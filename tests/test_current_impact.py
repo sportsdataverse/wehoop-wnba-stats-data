@@ -58,19 +58,25 @@ def test_committed_models_reproduce_the_d38_fit_priors(models):
 
 
 def test_models_are_walk_forward(models):
-    assert sorted(models) == list(range(1997, 2028))
+    top = max(models)
+    assert sorted(models) == list(range(1997, top + 1)) and top >= 2027
     for s, m in models.items():
         assert s not in m.train_seasons
         if s > 2005:
             assert max(m.train_seasons) == s - 1, s  # every earlier season, nothing later
-    assert models[2027].train_seasons == list(range(1997, 2027))
+    assert models[top].train_seasons == list(range(1997, top))
 
 
 def test_current_impact_build(models, store, tmp_path):
     (res,) = _build(models, store, tmp_path / "out")
     out = pl.read_parquet(res["path"])
     assert res["rows"] == out.height > 0 and res["season"] == 2015
-    assert out["as_of"].unique().sort().to_list() == [OPENING, dt.date(2015, 6, 12)]
+    # weekly, then the day after the slice's last game day (2015-06-16) so its last games are read
+    assert out["as_of"].unique().sort().to_list() == [
+        OPENING,
+        dt.date(2015, 6, 12),
+        dt.date(2015, 6, 17),
+    ]
     assert out["season"].unique().to_list() == [
         2015
     ]  # opening night too (its last games are 2014's)
@@ -128,10 +134,17 @@ def test_current_impact_reads_only_games_before_the_date(models, store, tmp_path
     assert (before["current_impact"] - base["current_impact"]).abs().max() > 0.1
 
 
-def test_current_impact_skips_the_newest_season_with_no_possessions_yet(models, store, tmp_path):
-    """May: the newest season has no possessions file. The earlier seasons are still written, unchanged."""
+@pytest.mark.parametrize("how", ["no file", "no rows"])
+def test_current_impact_skips_the_newest_season_with_no_possessions_yet(
+    models, store, tmp_path, how
+):
+    """May: the newest season has no possessions file, or an empty one. Either way it is not written."""
     full = _build(models, store, tmp_path / "full", seasons=(2015,))
-    (store[1] / "wnba_possessions_2015.parquet").unlink()
+    f = store[1] / "wnba_possessions_2015.parquet"
+    if how == "no file":
+        f.unlink()
+    else:
+        pl.read_parquet(f).head(0).write_parquet(f)
     assert _build(models, store, tmp_path / "none", seasons=(2015,)) == []
     assert not list((tmp_path / "none").glob("wnba_current_impact_*"))
     with pytest.raises(ValueError, match="warm-up only"):
@@ -155,28 +168,108 @@ def test_current_impact_needs_a_model_for_every_filter_season(models, store, tmp
 
 
 def test_a_stale_player_log_raises(store):
-    """The player log ending before the team log is a stale capture (2026's stopped at Jul 22 once)."""
+    """Team-log games without player lines are a stale capture (2026's stopped at Jul 22 once)."""
     raw = store[0]
     _rows(
         raw / "leaguegamelog" / "2015" / "regular-season_p.json",
         lambda d: str(d["GAME_DATE"])[:10] < "2015-06-16",
     )
     with pytest.raises(
-        ValueError, match="player leaguegamelog ends 2015-06-14, the team log 2015-06-16"
+        ValueError, match="4 team-log games have no player lines, the latest 2015-06-16"
     ):
         C.season_logs(2015, str(raw))
 
 
-def test_a_game_missing_from_the_player_log_alone_is_not_stale(store):
-    """A forfeit has team lines and no player lines; a mid-season gap is not staleness."""
+def test_only_a_known_forfeit_may_lack_player_lines(store, monkeypatch):
+    """A mid-season game without player lines raises too, unless it is a listed forfeit (2018's Aces game)."""
+    assert "1021800162" in C.NO_PLAYER_LINES and C.NO_PLAYER_LINES <= C.NO_POSSESSIONS
     raw = store[0]
     gid = sorted(_game_ids(raw, 2015, lambda d: str(d["GAME_DATE"])[:10] == "2015-06-11"))[0]
     _rows(
-        raw / "leaguegamelog" / "2015" / "regular-season_p.json",
-        lambda d: str(d["GAME_ID"]) != gid,
+        raw / "leaguegamelog" / "2015" / "regular-season_p.json", lambda d: str(d["GAME_ID"]) != gid
     )
+    with pytest.raises(
+        ValueError, match="1 team-log games have no player lines, the latest 2015-06-11"
+    ):
+        C.season_logs(2015, str(raw))
+    monkeypatch.setattr(C, "NO_PLAYER_LINES", C.NO_PLAYER_LINES | {gid.zfill(10)})
     p, t = C.season_logs(2015, str(raw))
     assert gid in set(t["game_id"]) and gid not in set(p["game_id"])
+
+
+def test_a_stale_possessions_file_raises(models, store, tmp_path):
+    """Possessions that stop before the team log does would silently end the ratings early."""
+    f = store[1] / "wnba_possessions_2015.parquet"
+    p = pl.read_parquet(f)
+    late = _game_ids(store[0], 2015, lambda d: str(d["GAME_DATE"])[:10] >= "2015-06-16")
+    p.filter(~pl.col("game_id").cast(pl.Utf8).is_in(sorted(late))).write_parquet(f)
+    with pytest.raises(
+        ValueError, match="team-log games have no possessions, the latest 2015-06-16"
+    ):
+        _build(models, store, tmp_path / "out")
+
+
+def test_the_prior_reads_only_box_lines_before_the_date(models, store, tmp_path):
+    """Scrambling 2015's player box lines on or after June 12 leaves that date's priors and ratings unchanged."""
+    raw = store[0]
+    base = pl.read_parquet(_build(models, store, tmp_path / "a")[0]["path"])
+    f = raw / "leaguegamelog" / "2015" / "regular-season_p.json"
+    doc = json.loads(f.read_text(encoding="utf-8"))
+    rs = doc["resultSets"][0]
+    i_date, i_pts = rs["headers"].index("GAME_DATE"), rs["headers"].index("PTS")
+    for r in rs["rowSet"]:
+        if str(r[i_date])[:10] >= "2015-06-12":
+            r[i_pts] = 60
+    f.write_text(json.dumps(doc), encoding="utf-8")
+    got = pl.read_parquet(_build(models, store, tmp_path / "b")[0]["path"])
+    cut = dt.date(2015, 6, 12)
+    a, b = (x.filter(pl.col("as_of") == cut).sort("player_id") for x in (base, got))
+    assert a.height > 100 and a["player_id"].equals(b["player_id"])
+    for c in ("o_prior", "d_prior", "current_impact"):
+        np.testing.assert_allclose(b[c], a[c], rtol=0, atol=1e-12)
+    late = (
+        x.filter(pl.col("as_of") == dt.date(2015, 6, 17)).sort("player_id") for x in (base, got)
+    )
+    assert (
+        next(late)["o_prior"] - next(late)["o_prior"]
+    ).abs().max() > 0.1  # the scramble does reach later dates
+
+
+def test_a_near_empty_season_is_not_written(models, store, tmp_path, monkeypatch):
+    monkeypatch.setattr(C, "MIN_PLAYERS_LAST_DATE", 10_000)
+    with pytest.raises(ValueError, match="under 10000; not written"):
+        _build(models, store, tmp_path / "out")
+    assert not list((tmp_path / "out").glob("wnba_current_impact_*"))
+
+
+def test_d38_columns_on_real_2015_box_lines(models, store, monkeypatch):
+    """``wnba_player_impact``'s BB-D38 columns: the box prior at the WNBA padding, and a season rating that
+    sits nearer that prior than plain RAPM does for most players (observed on the slice: 64% of 131)."""
+    from sportsdataverse.nba.nba_rapm import nba_rapm
+
+    raw = str(store[0])
+    lp, lt = C.season_logs(2015, raw)
+    dates = lt.select(
+        "game_id", pl.col("game_date").cast(pl.Utf8).str.slice(0, 10).str.to_date()
+    ).unique("game_id")
+    poss = C.regular_possessions(2015, store[1], dates)
+    bio = C.season_bio(2015, raw)
+    d = C.box_prior_columns(poss, lp, lt, bio, models[2015])
+    assert (
+        d.columns == ["player_id", *C.D38_COLUMNS]
+        and d.height > 100
+        and d.null_count().sum_horizontal().item() == 0
+    )
+    r = d.join(nba_rapm(poss).select("player_id", "rapm"), on="player_id")
+    nearer = ((r["reml_rapm"] - r["box_prior"]).abs() < (r["reml_rapm"] - r["rapm"]).abs()).mean()
+    assert nearer > 0.55
+    monkeypatch.setattr(
+        C, "WNBA_BOX_PRIOR_PAD_POSS", 1000.0
+    )  # the NBA's: the padding reaches the features
+    nba_pad = C.box_prior_columns(poss, lp, lt, bio, models[2015])
+    assert (
+        nba_pad.sort("player_id")["box_prior"] - d.sort("player_id")["box_prior"]
+    ).abs().max() > 0.5
 
 
 def test_the_cli_parses_current_impact():

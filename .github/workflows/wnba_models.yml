@@ -2,11 +2,13 @@ name: WNBA Model Datasets
 
 # Manual-only publisher for the `wnba_player_impact` release on
 # sportsdataverse-data: the per-season player-impact suite
-# (RAPM / adj-RAPM / SPM / BPM / DARKO / WAR) built by
+# (RAPM / adj-RAPM / SPM / BPM / DARKO / WAR, and BB-D38's box prior +
+# reml_rapm on Regular Season rows) built by
 # python/wnba_model_publish over the committed wehoop-wnba-stats-raw
 # store. NO cron on purpose -- the build is long and rate-budgeted and
 # must never auto-fire; `dry_run` defaults to true so even a stray
-# dispatch publishes nothing.
+# dispatch publishes nothing. Stage 09 (`wnba_current_impact`) is not
+# dispatched from here: it runs by hand (scripts/wnba_models.sh 09).
 #
 # Known limitation: stats.wnba.com HANGS on datacenter IPs, so any call
 # the raw store cannot answer can stall a run from a GitHub runner (the

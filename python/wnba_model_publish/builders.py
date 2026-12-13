@@ -95,6 +95,8 @@ from sportsdataverse.wnba.wnba_stats import (
 )
 from wnba_data_build.io import RDS_CLASS
 
+from .current_impact import D38_COLUMNS, bio_frame, box_prior_columns, load_box_prior_models
+
 _LOG = logging.getLogger(__name__)
 
 _WNBA_LEAGUE_ID = "10"
@@ -383,6 +385,16 @@ def _write_model_card(
         ),
         "models": {
             "rapm": "sportsdataverse.nba.nba_rapm (single-season ridge; league-agnostic core fed WNBA possessions)",
+            "box_prior_v2": (
+                "BB-D38, Regular Season rows only (null on Playoffs rows): o_box_prior / "
+                "d_box_prior / box_prior = sportsdataverse.nba.nba_box_prior.apply_box_prior "
+                "with the season's walk-forward model (models/box_prior_v2.json, fitted by "
+                "sportsdataverse-py tools/fit_box_prior_v2.py --league wnba on earlier seasons "
+                "only) at the WNBA padding; o_reml_rapm / d_reml_rapm / reml_rapm = "
+                "sportsdataverse.nba.nba_reml_rapm(penalty='fixed', league_id='10'): RAPM "
+                "shrunk toward that prior at the WNBA adjusted-RAPM penalty. Per 100, d "
+                "positive = good defense."
+            ),
             "adj_rapm": (
                 "sportsdataverse.nba.nba_adj_rapm. Within a season, the Playoffs "
                 "fit takes that season's Regular Season SPM as its prior -- that "
@@ -847,6 +859,7 @@ def build_wnba_player_impact(
     replacement_level: float = DEFAULT_REPLACEMENT_LEVEL,
     proxy_provider: Optional[ProxyProvider] = None,
     raw_store_dir: Optional[str] = None,
+    box_prior_models: Optional[dict] = None,
 ) -> list[dict]:
     """Build per-season consolidated WNBA player-impact tables and write parquet.
 
@@ -883,6 +896,10 @@ def build_wnba_player_impact(
             the one gap is the player-variant leaguegamelog (no
             ``{season_type}_p.json`` captures yet), which falls through to a
             live stats.wnba.com call.
+        box_prior_models: ``{season: BoxPriorModel}`` for the BB-D38 columns
+            (``current_impact.D38_COLUMNS``, Regular Season rows only); default
+            the committed ``models/box_prior_v2.json``. A season without a model
+            gets the columns null.
 
     Returns:
         List of ``{"season": int, "rows": int, "path": str}`` dicts, one per
@@ -904,6 +921,7 @@ def build_wnba_player_impact(
 
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
+    models = load_box_prior_models() if box_prior_models is None else box_prior_models
 
     results: list[dict] = []
     spm_records: list[dict] = []
@@ -940,6 +958,7 @@ def build_wnba_player_impact(
         # below), NOT hoisted here: a gap season (RS empty) must pay ZERO
         # playerindex requests.
         positions: Optional[pl.DataFrame] = None
+        d38_in: Optional[tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]] = None
 
         for stype in season_types:
             poss = _compile_wnba_season(
@@ -1034,6 +1053,7 @@ def build_wnba_player_impact(
 
             if stype == "Regular Season":
                 rapm_rs, spm_rs = rapm, spm
+                d38_in = (poss, logs["player"], logs["team"])
             else:
                 rapm_po, spm_po = rapm, spm
 
@@ -1133,6 +1153,22 @@ def build_wnba_player_impact(
         impact = pl.concat(out_frames, how="vertical")
         # <metric>_n / _rank / _pct per (season, season_type), gated on each metric's sample.
         impact = nba_player_impact_context(impact, league_id=_WNBA_LEAGUE_ID)
+        # BB-D38: box prior v2 + the season rating shrunk toward it (fixed penalty), Regular
+        # Season rows only, appended last so every earlier column keeps its place.
+        model = models.get(season)
+        if model is not None and d38_in is not None:
+            bio = bio_frame(age_frames[-1], _playerindex(season=s_str, league_id=_WNBA_LEAGUE_ID))
+            d38 = box_prior_columns(*d38_in, bio, model)
+            d38 = d38.with_columns(pl.lit("Regular Season").alias("season_type"))
+        else:
+            print(f"impact: season={season} no box prior model -- BB-D38 columns null")
+            d38 = pl.DataFrame(
+                schema={"player_id": pl.Int64, "season_type": pl.Utf8}
+                | {c: pl.Float64 for c in D38_COLUMNS}
+            )
+        joined = impact.join(d38, on=["player_id", "season_type"], how="left")
+        assert joined.height == impact.height, "BB-D38 join changed the row count"
+        impact = joined
 
         # Track what was ACTUALLY built (not merely requested) for the model
         # card: a season with no playoffs must not have the card claim a

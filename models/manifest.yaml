@@ -26,7 +26,8 @@ suites:
         wraps: wnba_model_publish current-impact
         wraps_token: '"current-impact"'
         release_tag: wnba_current_impact
-        notes: "Offline (committed raw store + possessions; per-season box prior models in models/box_prior_v2.json). No schedule yet: run by hand."
+        wired_via: scripts/wnba_models.sh
+        notes: "Not dispatched from CI. Offline (committed raw store + possessions; per-season box prior models in models/box_prior_v2.json). No schedule yet: run by hand."
     # Per-engine pipelines (individualization directive 2026-09-01): parquet
     # handoffs under build_out/impact_engines/{season}/; stage 08 is the
     # consolidated build+publish (production CI path + schema authority).

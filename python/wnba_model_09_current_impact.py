@@ -6,8 +6,11 @@ possessions, never stats.wnba.com. No schedule yet: run by hand.
 Usage::
 
     python -m wnba_model_09_current_impact --seasons 2007:2026 --out out/ci --raw-store-dir RAW --dry-run
-    scripts/wnba_models.sh 09
+    WNBA_MODELS_ARGS="--seasons 2007:2026 --out out/ci --raw-store-dir RAW" scripts/wnba_models.sh 09
+
+The driver's no-argument run skips this stage (it needs those arguments).
 """
+
 from __future__ import annotations
 
 import sys
