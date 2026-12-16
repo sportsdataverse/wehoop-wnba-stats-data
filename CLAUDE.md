@@ -133,6 +133,9 @@ publishes it right after the v3 files land; nothing else does. A run that names 
 build and one raise would upload nothing for that season. A season with no possessions from a
 played regular-season game yet is skipped. Wins and losses match `wnba_stats/standings` for 2026, the one
 season committed.
+**Off until the first backfill:** the nightly skips this step while git tracks no parquet under
+`wnba_stats/team_strength/parquet/`. Publishing the backfill is an owner decision; commit its seasons there
+only after the upload, and the next nightly takes over the current season.
 **Backfill from the release files, not this tree:** pass `--base <dir>` holding
 `possessions/parquet/` and `schedules/parquet/` downloaded from the release. The tree's past
 seasons predate the 2026-12-11 release rebuild and count missed free throws as made, up to 9%
