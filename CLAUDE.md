@@ -120,7 +120,7 @@ the processor's generic sync loop -- no driver change. **The tag's manifest must
 built right after its first publish** (`python -m wnba_data_build.manifest build
 --tags wnba_stats_metric_curves --publish`; `_NEW_TAG_ENDPOINTS` carries its
 `source_endpoint`): until it exists, every `--publish` run that touches the tag
-exits 1 on the manifest check and the daily processor skips that season's tree
+exits 4 on the manifest check and the daily processor skips that season's tree
 commit. No wehoop/sdv-py loader yet (`PKG_FUNCTION` unlisted).
 
 **`team_strength` is stage 20, derived from the committed v3 possessions + schedules.**
@@ -134,14 +134,15 @@ build and one raise would upload nothing for that season. A season with no posse
 played regular-season game yet is skipped. Wins and losses match `wnba_stats/standings` for 2026, the one
 season committed.
 **Off until the first backfill:** the nightly skips this step while no parquet is committed under
-`wnba_stats/team_strength/parquet/`. Publishing the backfill is an owner decision; commit its seasons there
-only after the upload, and the next nightly takes over the current season.
+`wnba_stats/team_strength/parquet/`. Publishing the backfill is an owner decision; copy its seasons there
+only after every file is uploaded (the daily jobs commit whatever is in the tree), and the next nightly
+takes over the current season.
 **Backfill from the release files, not this tree:** pass `--base <dir>` holding
 `possessions/parquet/` and `schedules/parquet/` downloaded from the release. The tree's past
 seasons predate the 2026-12-11 release rebuild and count missed free throws as made, up to 9%
 too many points; sdv-py raises on 23 of the 30 (every season 1997-2016, 2018, 2019, 2021).
-**First publish:** the tag has no manifest yet, so the publish exits 1 by design. Publish the
-backfill by hand and run
+**First publish:** the tag has no manifest yet, so a complete upload exits 4 by design; 1
+means a file failed, so rerun before going on. Publish the backfill by hand and run
 `python -m wnba_data_build.manifest build --tags wnba_stats_team_strength --publish` in the
 same sitting. Every new season trips the same check once: the nightly still uploads it and copies it
 into the tree, but ends rc=1 until the manifest is rebuilt.

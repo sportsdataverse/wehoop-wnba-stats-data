@@ -5,6 +5,7 @@
 #   1. Program V v3 families -> wnba_stats_{schedules,pbp,possessions,game_lineups}
 #      (the wnba_*_{season}.* assets -- the ones sdv-py's load_wnba_stats_* read
 #      and each tag's README calls AUTHORITATIVE)
+#      then wnba_stats_team_strength from them, once its backfill is committed
 #   2. the league-dash cube  -> wnba_stats_leaguedash
 #
 # Both were operator-only runs, so the 2026 assets sat frozen at 2026-08-12/13
