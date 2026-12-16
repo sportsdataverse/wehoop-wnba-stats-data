@@ -43,7 +43,14 @@ from typing import Optional
 import polars as pl
 
 from . import build as _build
-from .datasets import BY_KEY, DATASETS, INSIDE_THE_GAME, RELEASE_NOTES, Dataset
+from .datasets import (
+    BY_KEY,
+    DATASETS,
+    INSIDE_THE_GAME,
+    NIGHTLY_ONLY,
+    RELEASE_NOTES,
+    Dataset,
+)
 from .inside_the_game import build_inside_the_game
 from .io import write_release_formats
 from .manifest import check_tags
@@ -66,7 +73,7 @@ def build_parser() -> argparse.ArgumentParser:
         nargs="+",
         default=None,
         metavar="KEY",
-        help=f"subset of dataset keys to build (default: all). Choices: {', '.join(BY_KEY)}",
+        help=f"subset of dataset keys to build (default: all but team_strength). Choices: {', '.join(BY_KEY)}",
     )
     ap.add_argument(
         "--root",
@@ -97,9 +104,9 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _resolve_datasets(keys: Optional[list[str]]) -> list[Dataset]:
-    """Datasets to build, in registry order. Raises on an unknown key."""
+    """Datasets to build, in registry order (None: all but ``NIGHTLY_ONLY``). Raises on an unknown key."""
     if keys is None:
-        return list(DATASETS)
+        return [d for d in DATASETS if d.key not in NIGHTLY_ONLY]
     unknown = [k for k in keys if k not in BY_KEY]
     if unknown:
         raise SystemExit(f"unknown dataset key(s): {', '.join(unknown)}")
@@ -202,6 +209,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             built_tags.add(dataset.release_tag)
             print(f"built {dataset.key} {season}: {df.height} rows -> {paths['parquet'].name}")
 
+    failed_tags: list[str] = []
     if args.publish or args.dry_run:
         for tag in sorted(built_tags):
             result = upload_artifacts(
@@ -213,6 +221,11 @@ def main(argv: Optional[list[str]] = None) -> int:
                 dry_run=args.dry_run,
             )
             print(f"publish {tag}: {result}")
+            # Best-effort per file: a failed upload must fail the run, or the tree copy that
+            # follows a 0 exit shows a season the release does not have.
+            if result.get("failed"):
+                failed_tags.append(tag)
+                print(f"ERROR: {tag} is INCOMPLETE: {result['failed']}", file=sys.stderr)
         # Uploading season assets does NOT refresh `<tag>_in_data_repo.csv`, which
         # wehoop's load_*_manifest() reads to discover published seasons. That is
         # how seven tags ended up serving full history behind a one-row manifest.
@@ -234,4 +247,4 @@ def main(argv: Optional[list[str]] = None) -> int:
                 return 1
     else:
         print("no --publish/--dry-run: artifacts written locally, nothing uploaded")
-    return 0
+    return 1 if failed_tags else 0

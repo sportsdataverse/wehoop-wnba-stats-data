@@ -128,19 +128,19 @@ sdv-py's `nba_team_strength_from_frames` over `wnba_stats/possessions/parquet/wn
 and `wnba_stats/schedules/parquet/wnba_schedule_{E}.parquet`: one row per (season, team), regular
 season only, 77 columns (adjusted ratings, SOS, SOV, pace, four factors, each with
 `_rank` / `_pct` / `_n`). It never reads the raw store. `nightly_wnba_season_refresh.sh` rebuilds and
-publishes it right after the v3 files land, so it is as fresh as the possessions; the
-daily compile rebuilds it from the same committed files. A season with no possessions
-from a played regular-season game yet is skipped, because sdv-py raises there and a raise
-stops the rest of the run. Wins and losses match `wnba_stats/standings` for 2026, the one
+publishes it right after the v3 files land; nothing else does. A run that names no dataset
+(the daily compile) leaves it out (`datasets.NIGHTLY_ONLY`), because publishing follows every
+build and one raise would upload nothing for that season. A season with no possessions from a
+played regular-season game yet is skipped. Wins and losses match `wnba_stats/standings` for 2026, the one
 season committed.
 **Backfill from the release files, not this tree:** pass `--base <dir>` holding
 `possessions/parquet/` and `schedules/parquet/` downloaded from the release. The tree's past
-seasons predate the 2026-12-11 release rebuild, and 1997-2016 (except 2000) count missed
-free throws as made there, up to 9% too many points; sdv-py raises on those.
-**First publish:** the tag has no manifest yet, so the publish exits 1 by design and the
-daily then skips that season's commit for every dataset. Publish the backfill by hand and run
+seasons predate the 2026-12-11 release rebuild and count missed free throws as made, up to 9%
+too many points; sdv-py raises on 23 of the 30 (every season 1997-2016, 2018, 2019, 2021).
+**First publish:** the tag has no manifest yet, so the publish exits 1 by design. Publish the
+backfill by hand and run
 `python -m wnba_data_build.manifest build --tags wnba_stats_team_strength --publish` in the
-same sitting, before the first scheduled run.
+same sitting, before the first nightly; until then the nightly ends rc=1 and copies no file.
 Tag `wnba_stats_team_strength`.
 
 **Inside the Game is stages 18-19** (`shot_quality`, `gravity`): stats.wnba.com
