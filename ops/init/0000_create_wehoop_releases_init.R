@@ -60,6 +60,8 @@ create_release("wnba_stats_rolling_windows",     "WNBA Rolling Shooting Windows 
 # The build CLI's --publish also creates it (with datasets.RELEASE_NOTES as the
 # body) on first upload; listed here so the inventory stays complete.
 create_release("wnba_stats_metric_curves",       "WNBA Metric Curves Data (FG% by shot distance, derived from wnba_stats_shots)")
+# Stage 20: derived from the committed v3 possessions + schedules by sdv-py's nba_team_strength.
+create_release("wnba_stats_team_strength",       "WNBA Team Strength Data (derived from wnba_stats_possessions + wnba_stats_schedules)")
 # Stages 18-19: Inside the Game (stats.wnba.com shotqualityleaders / gravityleaders).
 create_release("wnba_stats_shot_quality",       "WNBA Shot Quality Leaders Data (from stats.wnba.com)")
 create_release("wnba_stats_gravity",            "WNBA Gravity Leaders Data (from stats.wnba.com)")

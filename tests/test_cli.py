@@ -10,7 +10,10 @@ from wnba_data_build.datasets import DATASETS
 
 
 def test_resolve_datasets_defaults_to_all_in_registry_order() -> None:
-    assert cli._resolve_datasets(None) == list(DATASETS)
+    # team_strength is the nightly's: one raise in the daily would stop every other upload
+    got = cli._resolve_datasets(None)
+    assert got == [d for d in DATASETS if d.key != "team_strength"]
+    assert [d.key for d in cli._resolve_datasets(["team_strength"])] == ["team_strength"]
 
 
 def test_resolve_datasets_subset_keeps_registry_order_and_dedupes() -> None:
@@ -79,7 +82,7 @@ def test_pbp_is_built_for_shots_but_never_written_or_published(monkeypatch, tmp_
 
     monkeypatch.setattr(cli, "write_release_formats", fake_write)
     monkeypatch.setattr(
-        cli, "upload_artifacts", lambda out_dir, tag, *a, **k: uploaded.append(tag) or "ok"
+        cli, "upload_artifacts", lambda out_dir, tag, *a, **k: uploaded.append(tag) or {"uploaded": 1, "failed": []}
     )
 
     rc = cli.main(
@@ -89,3 +92,17 @@ def test_pbp_is_built_for_shots_but_never_written_or_published(monkeypatch, tmp_
     assert rc == 0
     assert written == ["wnba_stats_shots/shots_2025"]
     assert uploaded == ["wnba_stats_shots"]
+
+
+@pytest.mark.parametrize(
+    ("failed", "drift", "want"),
+    [([], [], 0), ([], ["unlisted"], 4), (["x.parquet"], [], 1), (["x.parquet"], ["unlisted"], 1)],
+)
+def test_publish_exit_code(monkeypatch, tmp_path, failed, drift, want) -> None:
+    """4 = uploaded but not in the manifest, which the nightly still copies; 1 = not all uploaded."""
+    monkeypatch.setattr(cli, "build_dataset", lambda *a, **k: pl.DataFrame({"x": [1]}))
+    monkeypatch.setattr(cli, "write_release_formats", lambda d, o, s, **k: {"parquet": o / s})
+    monkeypatch.setattr(cli, "upload_artifacts", lambda *a, **k: {"uploaded": 1, "failed": failed})
+    monkeypatch.setattr(cli, "check_tags", lambda *a, **k: drift)
+    args = ["--seasons", "2026", "--datasets", "team_strength", "--out", str(tmp_path), "--publish"]
+    assert cli.main(args) == want

@@ -43,11 +43,19 @@ from typing import Optional
 import polars as pl
 
 from . import build as _build
-from .datasets import BY_KEY, DATASETS, INSIDE_THE_GAME, RELEASE_NOTES, Dataset
+from .datasets import (
+    BY_KEY,
+    DATASETS,
+    INSIDE_THE_GAME,
+    NIGHTLY_ONLY,
+    RELEASE_NOTES,
+    Dataset,
+)
 from .inside_the_game import build_inside_the_game
 from .io import write_release_formats
 from .manifest import check_tags
 from .publish import upload_artifacts
+from .v3_cutover import EXIT_MANIFEST_DRIFT
 
 _REPO = "sportsdataverse/sportsdataverse-data"
 
@@ -66,7 +74,7 @@ def build_parser() -> argparse.ArgumentParser:
         nargs="+",
         default=None,
         metavar="KEY",
-        help=f"subset of dataset keys to build (default: all). Choices: {', '.join(BY_KEY)}",
+        help=f"subset of dataset keys to build (default: all but team_strength). Choices: {', '.join(BY_KEY)}",
     )
     ap.add_argument(
         "--root",
@@ -97,9 +105,9 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _resolve_datasets(keys: Optional[list[str]]) -> list[Dataset]:
-    """Datasets to build, in registry order. Raises on an unknown key."""
+    """Datasets to build, in registry order (None: all but ``NIGHTLY_ONLY``). Raises on an unknown key."""
     if keys is None:
-        return list(DATASETS)
+        return [d for d in DATASETS if d.key not in NIGHTLY_ONLY]
     unknown = [k for k in keys if k not in BY_KEY]
     if unknown:
         raise SystemExit(f"unknown dataset key(s): {', '.join(unknown)}")
@@ -133,6 +141,8 @@ def build_dataset(
         return _build.build_shots(pbp)
     if dataset.key == "rolling_windows":
         return _build.build_rolling_windows(base, season, _shots, _schedule)
+    if dataset.key == "team_strength":
+        return _build.build_team_strength(base, season)
     if dataset.key == "metric_curves":
         shots = _shots if _shots is not None else _build.committed_shots(base, season)
         return _build.build_metric_curves(shots)
@@ -200,6 +210,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             built_tags.add(dataset.release_tag)
             print(f"built {dataset.key} {season}: {df.height} rows -> {paths['parquet'].name}")
 
+    failed_tags: list[str] = []
     if args.publish or args.dry_run:
         for tag in sorted(built_tags):
             result = upload_artifacts(
@@ -211,12 +222,17 @@ def main(argv: Optional[list[str]] = None) -> int:
                 dry_run=args.dry_run,
             )
             print(f"publish {tag}: {result}")
+            # Best-effort per file: a failed upload must fail the run, or the tree copy that
+            # follows a 0 exit shows a season the release does not have.
+            if result.get("failed"):
+                failed_tags.append(tag)
+                print(f"ERROR: {tag} is INCOMPLETE: {result['failed']}", file=sys.stderr)
         # Uploading season assets does NOT refresh `<tag>_in_data_repo.csv`, which
         # wehoop's load_*_manifest() reads to discover published seasons. That is
         # how seven tags ended up serving full history behind a one-row manifest.
         # Publishing stays upload-only; this makes the resulting drift loud.
         # A NEW tag trips this by design on its first --publish (assets, no manifest
-        # yet): the exit 1 makes the daily processor `continue` past the tree sync,
+        # yet): the exit 4 makes the daily processor `continue` past the tree sync,
         # skipping that whole season's commit, so run
         # `manifest build --tags <tag> --publish` right after a first publish.
         if args.publish and not args.dry_run:
@@ -229,7 +245,8 @@ def main(argv: Optional[list[str]] = None) -> int:
                     f"{' '.join(sorted(built_tags))} --publish",
                     file=sys.stderr,
                 )
-                return 1
+                # A failed upload outranks a stale manifest: the nightly copies the tree on drift.
+                return 1 if failed_tags else EXIT_MANIFEST_DRIFT
     else:
         print("no --publish/--dry-run: artifacts written locally, nothing uploaded")
-    return 0
+    return 1 if failed_tags else 0

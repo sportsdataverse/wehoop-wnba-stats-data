@@ -48,7 +48,7 @@ from pathlib import Path
 
 import polars as pl
 
-from wnba_data_build.datasets import BY_KEY, DATASETS, RELEASE_NOTES
+from wnba_data_build.datasets import BY_KEY, DATASETS, NIGHTLY_ONLY, RELEASE_NOTES
 from wnba_data_build.models import MODELS, polars_schema
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -80,6 +80,7 @@ BUILDER = {
     "metric_curves": "python/wnba_stats_17_metric_curves_creation.py",
     "shot_quality": "python/wnba_stats_18_shot_quality_creation.py",
     "gravity": "python/wnba_stats_19_gravity_creation.py",
+    "team_strength": "python/wnba_stats_20_team_strength_creation.py",
     "schedule_master": "python/wnba_stats_99_schedule_master_creation.py",
     "games_in_data_repo": "python/wnba_stats_99_schedule_master_creation.py",
 }
@@ -103,6 +104,12 @@ AUTOMATION = (
     "`annual_wnba_stats_draft.yml`). Runs "
     "`scripts/daily_wnba_stats_python_processor.sh`; the stage-99 schedule "
     "master is restamped at the end of every run."
+)
+
+NIGHTLY_AUTOMATION = (
+    "`scripts/nightly_wnba_season_refresh.sh` (droplet cron) — rebuilds and publishes the "
+    "current season right after that night's possessions and schedules land. The daily "
+    "workflow never builds it. Off until a past season is committed to this repo."
 )
 
 
@@ -338,7 +345,7 @@ def dataset_page(dataset: str, *, live: bool) -> str:
 
 ## Automation
 
-{AUTOMATION}
+{NIGHTLY_AUTOMATION if dataset in NIGHTLY_ONLY else AUTOMATION}
 
 {_caveats_section(dataset)}## Columns
 
