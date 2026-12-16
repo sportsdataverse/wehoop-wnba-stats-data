@@ -58,7 +58,9 @@ def test_snake_names():
 
 
 def test_registry_and_surfaces():
-    assert [d.key for d in DATASETS[-2:]] == list(INSIDE_THE_GAME)
+    keys = [d.key for d in DATASETS]
+    start = keys.index(INSIDE_THE_GAME[0])
+    assert keys[start : start + 3] == [*INSIDE_THE_GAME, "team_strength"], "stages 18, 19, 20"
     for num, key in ((18, "shot_quality"), (19, "gravity")):
         ds = BY_KEY[key]
         assert (ds.stem, ds.release_tag, ds.first_season) == (key, f"wnba_stats_{key}", 2025)
