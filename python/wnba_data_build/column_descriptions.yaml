@@ -377,8 +377,9 @@ def_rtg: >-
 net_rtg: >-
   Net rating: off_rtg minus def_rtg.
 pace: >-
-  Possessions per 40 minutes. On team_strength, computed from the v3 possessions and
-  their game clock; elsewhere stats.wnba.com's own PACE.
+  On team_strength, possessions per 40 minutes, computed from the v3 possessions and
+  their game clock. Elsewhere stats.wnba.com's own PACE, which is per 48 minutes
+  (pace_per40 is its 40-minute rate).
 efg_pct: >-
   Effective field-goal percentage, (FGM + 0.5 * 3PM) / FGA, as a fraction.
 tov_pct: >-

@@ -138,7 +138,8 @@ season committed.
 only after every file is uploaded (the daily jobs commit whatever is in the tree), and the next nightly
 takes over the current season.
 **Backfill from the release files, not this tree:** pass `--base <dir>` holding
-`possessions/parquet/` and `schedules/parquet/` downloaded from the release. The tree's past
+`possessions/parquet/` and `schedules/parquet/` downloaded from the release, and an empty `--out`
+(a publish uploads whatever it finds there). The tree's past
 seasons predate the 2026-12-11 release rebuild and count missed free throws as made, up to 9%
 too many points; sdv-py raises on 23 of the 30 (every season 1997-2016, 2018, 2019, 2021).
 **First publish:** the tag has no manifest yet, so a complete upload exits 4 by design; 1

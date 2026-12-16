@@ -53,7 +53,7 @@ WNBA Stats Player Season Stats from wehoop data repository — `leaguedashplayer
 | `usg_pct` | Float64 |  |
 | `e_usg_pct` | Float64 |  |
 | `e_pace` | Float64 |  |
-| `pace` | Float64 | Possessions per 40 minutes. On team_strength, computed from the v3 possessions and their game clock; elsewhere stats.wnba.com's own PACE. |
+| `pace` | Float64 | On team_strength, possessions per 40 minutes, computed from the v3 possessions and their game clock. Elsewhere stats.wnba.com's own PACE, which is per 48 minutes (pace_per40 is its 40-minute rate). |
 | `pace_per40` | Float64 |  |
 | `sp_work_pace` | Float64 |  |
 | `pie` | Float64 |  |

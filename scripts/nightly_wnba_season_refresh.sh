@@ -127,15 +127,21 @@ elif "$PY" -m wnba_data_build.v3_backfill -s "$SEASON" -e "$SEASON" \
   # release does not. cutover_published: exit 4 (manifest drift) still published, so
   # the tree copy runs, and the run still ends rc=1.
   if cutover_published "${crc}"; then
+    rc_before=${rc}; rc=0
     for fam in "${!V3_KEY[@]}"; do
       tree_copy "v3_staging/wnba_${fam}_${SEASON}.parquet" "wnba_stats/${V3_KEY[$fam]}/parquet"
     done
+    copy_rc=${rc}; rc=$(( rc_before || copy_rc ))
     # team_strength derives from the possessions + schedules just copied in (with -n nothing
     # is copied, so it plans from the tree as it is). A season with no regular-season game
     # played writes no file: nothing to copy, not an error, and never last time's file.
     # Off until the first backfill: publishing that release is an owner decision, and its past
     # seasons are committed here in the same sitting. Until then this step neither builds nor uploads.
-    if tree_committed wnba_stats/team_strength/parquet; then
+    if ! tree_committed wnba_stats/team_strength/parquet; then
+      echo "team_strength: no season committed yet, so the first backfill has not been published -- skipped"
+    elif [ "${copy_rc}" -ne 0 ]; then
+      echo "ERROR team_strength: a v3 file did not reach the tree -- not built from older files"
+    else
       src="build_out/team_strength/wnba_stats_team_strength/team_strength_${SEASON}.parquet"
       rm -f "$src"
       "$PY" -m wnba_data_build --datasets team_strength --seasons "$SEASON" \
@@ -144,8 +150,6 @@ elif "$PY" -m wnba_data_build.v3_backfill -s "$SEASON" -e "$SEASON" \
       if cutover_published "$?" && [ -e "$src" ]; then
         tree_copy "$src" wnba_stats/team_strength/parquet
       fi
-    else
-      echo "team_strength: no season committed yet, so the first backfill has not been published -- skipped"
     fi
   fi
 else

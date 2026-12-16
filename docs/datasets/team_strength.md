@@ -39,7 +39,7 @@ Team strength -- adjusted offensive, defensive and net ratings, strength of sche
 | `off_rtg` | Float64 | Offensive rating: points scored per 100 offensive possessions. |
 | `def_rtg` | Float64 | Defensive rating: points allowed per 100 defensive possessions. |
 | `net_rtg` | Float64 | Net rating: off_rtg minus def_rtg. |
-| `pace` | Float64 | Possessions per 40 minutes. On team_strength, computed from the v3 possessions and their game clock; elsewhere stats.wnba.com's own PACE. |
+| `pace` | Float64 | On team_strength, possessions per 40 minutes, computed from the v3 possessions and their game clock. Elsewhere stats.wnba.com's own PACE, which is per 48 minutes (pace_per40 is its 40-minute rate). |
 | `efg_pct` | Float64 | Effective field-goal percentage, (FGM + 0.5 * 3PM) / FGA, as a fraction. |
 | `tov_pct` | Float64 | Turnovers per offensive possession, as a fraction. |
 | `orb_pct` | Float64 | Offensive rebound rate: offensive rebounds over offensive-rebound chances (own OREB plus the defense's DREB), as a fraction. |
