@@ -55,6 +55,7 @@ from .inside_the_game import build_inside_the_game
 from .io import write_release_formats
 from .manifest import check_tags
 from .publish import upload_artifacts
+from .v3_cutover import EXIT_MANIFEST_DRIFT
 
 _REPO = "sportsdataverse/sportsdataverse-data"
 
@@ -231,7 +232,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         # how seven tags ended up serving full history behind a one-row manifest.
         # Publishing stays upload-only; this makes the resulting drift loud.
         # A NEW tag trips this by design on its first --publish (assets, no manifest
-        # yet): the exit 1 makes the daily processor `continue` past the tree sync,
+        # yet): the exit 4 makes the daily processor `continue` past the tree sync,
         # skipping that whole season's commit, so run
         # `manifest build --tags <tag> --publish` right after a first publish.
         if args.publish and not args.dry_run:
@@ -244,7 +245,8 @@ def main(argv: Optional[list[str]] = None) -> int:
                     f"{' '.join(sorted(built_tags))} --publish",
                     file=sys.stderr,
                 )
-                return 1
+                # A failed upload outranks a stale manifest: the nightly copies the tree on drift.
+                return 1 if failed_tags else EXIT_MANIFEST_DRIFT
     else:
         print("no --publish/--dry-run: artifacts written locally, nothing uploaded")
     return 1 if failed_tags else 0

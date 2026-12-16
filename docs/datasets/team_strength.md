@@ -16,7 +16,7 @@ Team strength -- adjusted offensive, defensive and net ratings, strength of sche
 
 ## Automation
 
-`.github/workflows/daily_wnba_stats.yml` — nightly build + publish from the raw store (capture runs in `wehoop-wnba-stats-raw`; this repo makes no stats.wnba.com calls; draft additionally refreshes annually via `annual_wnba_stats_draft.yml`). Runs `scripts/daily_wnba_stats_python_processor.sh`; the stage-99 schedule master is restamped at the end of every run.
+`scripts/nightly_wnba_season_refresh.sh` (droplet cron) — rebuilds and publishes the current season right after that night's possessions and schedules land. The daily workflow never builds it. Off until a past season is committed to this repo.
 
 ## Columns
 

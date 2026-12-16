@@ -134,14 +134,14 @@ elif "$PY" -m wnba_data_build.v3_backfill -s "$SEASON" -e "$SEASON" \
     # played writes no file: nothing to copy, not an error, and never last time's file.
     # Off until the first backfill: publishing that release is an owner decision, and its past
     # seasons are committed here in the same sitting. Until then this step neither builds nor uploads.
-    if tree_tracked wnba_stats/team_strength/parquet; then
+    if tree_committed wnba_stats/team_strength/parquet; then
       src="build_out/team_strength/wnba_stats_team_strength/team_strength_${SEASON}.parquet"
       rm -f "$src"
-      if "$PY" -m wnba_data_build --datasets team_strength --seasons "$SEASON" \
-           --out build_out/team_strength "${LD_MODE}"; then
-        if [ -e "$src" ]; then tree_copy "$src" wnba_stats/team_strength/parquet; fi
-      else
-        rc=1
+      "$PY" -m wnba_data_build --datasets team_strength --seasons "$SEASON" \
+           --out build_out/team_strength "${LD_MODE}"
+      # A season's first night exits 4 (uploaded, not in the manifest yet): copied, and rc=1.
+      if cutover_published "$?" && [ -e "$src" ]; then
+        tree_copy "$src" wnba_stats/team_strength/parquet
       fi
     else
       echo "team_strength: no season committed yet, so the first backfill has not been published -- skipped"

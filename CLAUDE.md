@@ -133,7 +133,7 @@ publishes it right after the v3 files land; nothing else does. A run that names 
 build and one raise would upload nothing for that season. A season with no possessions from a
 played regular-season game yet is skipped. Wins and losses match `wnba_stats/standings` for 2026, the one
 season committed.
-**Off until the first backfill:** the nightly skips this step while git tracks no parquet under
+**Off until the first backfill:** the nightly skips this step while no parquet is committed under
 `wnba_stats/team_strength/parquet/`. Publishing the backfill is an owner decision; commit its seasons there
 only after the upload, and the next nightly takes over the current season.
 **Backfill from the release files, not this tree:** pass `--base <dir>` holding
@@ -143,7 +143,8 @@ too many points; sdv-py raises on 23 of the 30 (every season 1997-2016, 2018, 20
 **First publish:** the tag has no manifest yet, so the publish exits 1 by design. Publish the
 backfill by hand and run
 `python -m wnba_data_build.manifest build --tags wnba_stats_team_strength --publish` in the
-same sitting, before the first nightly; until then the nightly ends rc=1 and copies no file.
+same sitting. Every new season trips the same check once: the nightly still uploads it and copies it
+into the tree, but ends rc=1 until the manifest is rebuilt.
 Tag `wnba_stats_team_strength`.
 
 **Inside the Game is stages 18-19** (`shot_quality`, `gravity`): stats.wnba.com

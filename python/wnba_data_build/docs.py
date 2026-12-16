@@ -48,7 +48,7 @@ from pathlib import Path
 
 import polars as pl
 
-from wnba_data_build.datasets import BY_KEY, DATASETS, RELEASE_NOTES
+from wnba_data_build.datasets import BY_KEY, DATASETS, NIGHTLY_ONLY, RELEASE_NOTES
 from wnba_data_build.models import MODELS, polars_schema
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -104,6 +104,12 @@ AUTOMATION = (
     "`annual_wnba_stats_draft.yml`). Runs "
     "`scripts/daily_wnba_stats_python_processor.sh`; the stage-99 schedule "
     "master is restamped at the end of every run."
+)
+
+NIGHTLY_AUTOMATION = (
+    "`scripts/nightly_wnba_season_refresh.sh` (droplet cron) — rebuilds and publishes the "
+    "current season right after that night's possessions and schedules land. The daily "
+    "workflow never builds it. Off until a past season is committed to this repo."
 )
 
 
@@ -339,7 +345,7 @@ def dataset_page(dataset: str, *, live: bool) -> str:
 
 ## Automation
 
-{AUTOMATION}
+{NIGHTLY_AUTOMATION if dataset in NIGHTLY_ONLY else AUTOMATION}
 
 {_caveats_section(dataset)}## Columns
 

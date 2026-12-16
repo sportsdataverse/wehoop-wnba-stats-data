@@ -182,16 +182,20 @@ def test_tree_copy_failure_sets_rc_and_stages_nothing(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("committed", [False, True])
 def test_team_strength_waits_for_a_committed_season(tmp_path: Path, committed: bool) -> None:
-    """The nightly's own block: no build and no upload until git tracks a season of the table."""
+    """The nightly's own block: no build and no upload until a season of the table is committed."""
     script = (LIB.parent / "nightly_wnba_season_refresh.sh").read_text(encoding="utf-8")
-    block = re.search(r"^    if tree_tracked .*?^    fi$", script, re.M | re.S)
+    block = re.search(r"^    if tree_committed .*?^    fi$", script, re.M | re.S)
     assert block and script.count("--datasets team_strength") == 1
     season = tmp_path / "wnba_stats" / "team_strength" / "parquet" / "team_strength_2026.parquet"
     season.parent.mkdir(parents=True)
-    season.write_bytes(b"x")  # on disk either way: only a tracked file may switch the step on
-    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    season.write_bytes(b"x")
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.hooksPath=/dev/null"]
+    subprocess.run([*git, "init", "-q"], cwd=tmp_path, check=True)
+    subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "first"], cwd=tmp_path, check=True)
+    # staged either way: only a committed file may switch the step on
+    subprocess.run([*git, "add", season.as_posix()], cwd=tmp_path, check=True)
     if committed:
-        subprocess.run(["git", "add", season.as_posix()], cwd=tmp_path, check=True)
+        subprocess.run([*git, "commit", "-q", "-m", "season"], cwd=tmp_path, check=True)
     r = _run(
         'built() { echo "BUILT $*"; }; PY=built; SEASON=2027; LD_MODE=--publish; EXECUTE=--execute; rc=0\n'
         f'{block.group()}\necho "rc=$rc"',
@@ -200,3 +204,23 @@ def test_team_strength_waits_for_a_committed_season(tmp_path: Path, committed: b
     assert "rc=0" in r.stdout, r.stderr
     assert ("BUILT" in r.stdout) is committed
     assert ("skipped" in r.stdout) is not committed
+
+
+@pytest.mark.parametrize(
+    ("build_rc", "copied", "rc"),
+    [(0, True, 0), (4, True, 1), (1, False, 1)],
+    ids=["published", "new-season-not-in-the-manifest", "failed"],
+)
+def test_team_strength_is_copied_whenever_it_was_uploaded(
+    tmp_path: Path, build_rc: int, copied: bool, rc: int
+) -> None:
+    script = (LIB.parent / "nightly_wnba_season_refresh.sh").read_text(encoding="utf-8")
+    block = re.search(r"^    if tree_committed .*?^    fi$", script, re.M | re.S).group()
+    r = _run(
+        "tree_committed() { return 0; }; tree_copy() { echo COPIED; }\n"
+        f'build() {{ mkdir -p "$(dirname "$src")"; touch "$src"; return {build_rc}; }}\n'
+        f'PY=build; SEASON=2027; LD_MODE=--publish; rc=0\n{block}\necho "rc=$rc"',
+        tmp_path,
+    )
+    assert ("COPIED" in r.stdout) is copied, r.stdout + r.stderr
+    assert f"rc={rc}" in r.stdout

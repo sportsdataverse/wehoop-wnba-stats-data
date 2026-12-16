@@ -33,11 +33,11 @@ sdv_season_lock() {
   export SEASON_REFRESH_LOCK_HELD=1
 }
 
-# True once git tracks a parquet under DIR. Asks git, not the disk: a leftover or untracked
-# file must not count, and a sparse checkout must not hide a tracked one.
-#   tree_tracked DIR
-tree_tracked() {
-  [ -n "$(git ls-files -- "$1/*.parquet")" ]
+# True once a parquet under DIR is committed. Asks the commit, not the disk or the index: a
+# leftover or merely staged file must not count, and a sparse checkout must not hide one.
+#   tree_committed DIR
+tree_committed() {
+  git ls-tree -r --name-only HEAD -- "$1" | grep '\.parquet$' >/dev/null
 }
 
 # Copy one built parquet into the tree dir -- never in a dry run, which publishes
@@ -62,7 +62,8 @@ tree_copy() {
   fi
 }
 
-# Did the cutover publish? Argument: its exit code. Returns 0 when the tree copy should
+# Did the cutover (or a single-dataset `python -m wnba_data_build --publish`) publish?
+# Argument: its exit code. Returns 0 when the tree copy should
 # run, 1 when it should not. Exit 4 (wnba_data_build.v3_cutover.EXIT_MANIFEST_DRIFT) =
 # every asset uploaded and verified but a season manifest is stale: the tree copy still
 # runs (a stale manifest must not keep the tree, and so in_pbp, behind the release) and
@@ -72,8 +73,8 @@ cutover_published() {
   case "$1" in
     0) return 0 ;;
     4)
-      # the cutover log names every stale tag it checked; one hardcoded tag here would leave the rest stale
-      echo "WARN v3: assets uploaded but a season manifest is stale -- run the command on the cutover's 'Refresh it with:' line above (it lists every checked tag)"
+      # the log names every stale tag it checked; one hardcoded tag here would leave the rest stale
+      echo "WARN v3: assets uploaded but a season manifest is stale -- run the command on the 'Refresh it with:' line above (it lists every checked tag)"
       rc=1
       return 0
       ;;
