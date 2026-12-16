@@ -33,8 +33,8 @@ WNBA Stats League Standings V3 from wehoop data repository — `leaguestandingsv
 | `division` | String |  |
 | `division_record` | String |  |
 | `division_rank` | Int64 |  |
-| `wins` | Int64 |  |
-| `losses` | Int64 |  |
+| `wins` | Int64 | Games won. On team_strength, from the schedule's final scores, regular season only. |
+| `losses` | Int64 | Games lost. On team_strength, from the schedule's final scores, regular season only; a game never played counts for neither side. |
 | `win_pct` | Float64 |  |
 | `league_rank` | Int64 |  |
 | `record` | String |  |

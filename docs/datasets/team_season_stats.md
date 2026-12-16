@@ -40,12 +40,12 @@ WNBA Stats Team Season Stats from wehoop data repository — `leaguedashteamstat
 | `dreb_pct` | Float64 |  |
 | `reb_pct` | Float64 |  |
 | `tm_tov_pct` | Float64 |  |
-| `efg_pct` | Float64 |  |
+| `efg_pct` | Float64 | Effective field-goal percentage, (FGM + 0.5 * 3PM) / FGA, as a fraction. |
 | `ts_pct` | Float64 |  |
 | `e_pace` | Float64 |  |
-| `pace` | Float64 |  |
+| `pace` | Float64 | Possessions per 40 minutes. On team_strength, computed from the v3 possessions and their game clock; elsewhere stats.wnba.com's own PACE. |
 | `pace_per40` | Float64 |  |
-| `poss` | Int64 |  |
+| `poss` | Int64 | Possessions. On team_strength, the team's offensive possessions counted from the v3 possession rows; elsewhere stats.wnba.com's own count. |
 | `pie` | Float64 |  |
 | `gp_rank` | Int64 |  |
 | `w_rank` | Int64 |  |
@@ -62,9 +62,9 @@ WNBA Stats Team Season Stats from wehoop data repository — `leaguedashteamstat
 | `dreb_pct_rank` | Int64 |  |
 | `reb_pct_rank` | Int64 |  |
 | `tm_tov_pct_rank` | Int64 |  |
-| `efg_pct_rank` | Int64 |  |
+| `efg_pct_rank` | Int64 | Rank of efg_pct within the season, 1 = best. On team_strength, among the teams that qualify to be ranked; elsewhere stats.wnba.com's own rank. |
 | `ts_pct_rank` | Int64 |  |
-| `pace_rank` | Int64 |  |
+| `pace_rank` | Int64 | Rank of pace within the season, 1 = fastest. On team_strength, among the teams that qualify to be ranked; elsewhere stats.wnba.com's own rank. |
 | `pie_rank` | Int64 |  |
 | `season` | Int64 | Season the row belongs to, as a BARE calendar year ("2023") — the WNBA season fits one calendar year, unlike the NBA span form. |
 | `season_type` | String | First underscore-separated field of the raw capture's filename, which for a season-type-partitioned endpoint IS the season type: "regular-season" or "playoffs" (lower-case and hyphenated, not "Regular Season"). On rosters and coaches the captures are partitioned by TEAM, so this column repeats team_id and carries no season-type meaning -- a known defect, see those pages. |
@@ -147,7 +147,7 @@ WNBA Stats Team Season Stats from wehoop data repository — `leaguedashteamstat
 | `opp_blka` | Float64 |  |
 | `opp_pf` | Float64 |  |
 | `opp_pfd` | Float64 |  |
-| `opp_pts` | Float64 |  |
+| `opp_pts` | Float64 | Points scored by the opponent. On team_strength, over the team's defensive possessions. |
 | `opp_fgm_rank` | Int64 |  |
 | `opp_fga_rank` | Int64 |  |
 | `opp_fg_pct_rank` | Int64 |  |
