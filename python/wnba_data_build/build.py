@@ -24,6 +24,7 @@ from sportsdataverse.analytics.metric_curves import (
 )
 from sportsdataverse.analytics.rolling_windows import OUTPUT_SCHEMA as ROLLING_SCHEMA
 from sportsdataverse.analytics.rolling_windows import SHOT_COLUMNS, rolling_windows, shot_events
+from sportsdataverse.nba.nba_team_strength import nba_team_strength_from_frames
 
 from wnba_data_build import raw
 from wnba_data_build.datasets import Dataset
@@ -439,3 +440,25 @@ def build_boxscores(
     if not frames:
         return pl.DataFrame()
     return pl.concat(frames, how="diagonal_relaxed")
+
+
+def build_team_strength(base: str | Path, season: int) -> pl.DataFrame:
+    """``team_strength``: adjusted ratings, SOS, SOV, pace and four factors per team.
+
+    sdv-py's ``nba_team_strength_from_frames`` over the season's committed v3 files,
+    ``{base}/possessions/parquet/wnba_possessions_{season}.parquet`` and
+    ``{base}/schedules/parquet/wnba_schedule_{season}.parquet``: regular season only.
+    A season with either file missing, or with no regular-season game played yet
+    (preseason), is an empty frame, which the CLI skips. Two files that disagree (a
+    ``game_id`` dtype, a season, no game in common) raise instead.
+    """
+    poss = Path(base) / "possessions" / "parquet" / f"wnba_possessions_{season}.parquet"
+    sched = Path(base) / "schedules" / "parquet" / f"wnba_schedule_{season}.parquet"
+    if not (poss.is_file() and sched.is_file()):
+        return pl.DataFrame()
+    schedule = pl.read_parquet(sched)
+    if schedule.filter(
+        (pl.col("season_type") == "regular-season") & pl.col("home_pts").is_not_null()
+    ).is_empty():
+        return pl.DataFrame()
+    return nba_team_strength_from_frames(pl.read_parquet(poss), schedule, league_id="10")

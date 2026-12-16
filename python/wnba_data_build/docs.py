@@ -80,6 +80,7 @@ BUILDER = {
     "metric_curves": "python/wnba_stats_17_metric_curves_creation.py",
     "shot_quality": "python/wnba_stats_18_shot_quality_creation.py",
     "gravity": "python/wnba_stats_19_gravity_creation.py",
+    "team_strength": "python/wnba_stats_20_team_strength_creation.py",
     "schedule_master": "python/wnba_stats_99_schedule_master_creation.py",
     "games_in_data_repo": "python/wnba_stats_99_schedule_master_creation.py",
 }
