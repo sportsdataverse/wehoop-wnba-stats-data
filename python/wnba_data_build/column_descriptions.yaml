@@ -423,20 +423,20 @@ sov_rank: >-
 off_rtg_rank: >-
   Rank of off_rtg within the season (the highest value ranks 1; ties average), among
   teams that played at least half the most games any team played in the season,
-  whose off_rtg_n is at least 1,300 offensive possessions (the sample at which the
+  whose off_rtg_n is at least 660 offensive possessions (the sample at which the
   rate is half signal, rate_gates); null for a non-qualifier, a sample under that
   gate, a null rate, or fewer than five qualifiers.
 def_rtg_rank: >-
   Rank of def_rtg within the season (the lowest value ranks 1; ties average), among
   teams that played at least half the most games any team played in the season,
-  whose def_rtg_n is at least 2,000 defensive possessions (the sample at which the
+  whose def_rtg_n is at least 810 defensive possessions (the sample at which the
   rate is half signal, rate_gates); null for a non-qualifier, a sample under that
   gate, a null rate, or fewer than five qualifiers.
 net_rtg_rank: >-
   Rank of net_rtg within the season (the highest value ranks 1; ties average), among
   teams that played at least half the most games any team played in the season,
-  whose net_rtg_n is at least 2,000 possessions (offense plus defense) (the sample
-  at which the rate was, on the fit seasons, half signal, rate_gates); null for a
+  whose net_rtg_n is at least 840 possessions (offense plus defense) (the sample at
+  which the rate was, on the fit seasons, half signal, rate_gates); null for a
   non-qualifier, a sample under that gate, a null rate, or fewer than five
   qualifiers.
 pace_rank: >-
@@ -448,46 +448,46 @@ efg_pct_rank: >-
 tov_pct_rank: >-
   Rank of tov_pct within the season (the lowest value ranks 1; ties average), among
   teams that played at least half the most games any team played in the season,
-  whose tov_pct_n is at least 1,400 offensive possessions (the sample at which the
+  whose tov_pct_n is at least 1,100 offensive possessions (the sample at which the
   rate is half signal, rate_gates); null for a non-qualifier, a sample under that
   gate, a null rate, or fewer than five qualifiers.
 orb_pct_rank: >-
   Rank of orb_pct within the season (the highest value ranks 1; ties average), among
   teams that played at least half the most games any team played in the season,
-  whose orb_pct_n is at least 410 offensive-rebound chances (the sample at which the
+  whose orb_pct_n is at least 220 offensive-rebound chances (the sample at which the
   rate is half signal, rate_gates); null for a non-qualifier, a sample under that
   gate, a null rate, or fewer than five qualifiers.
 ft_rate_rank: >-
   Rank of ft_rate within the season (the highest value ranks 1; ties average), among
   teams that played at least half the most games any team played in the season,
-  whose ft_rate_n is at least 1,300 field-goal attempts (the sample at which the
-  rate is half signal, rate_gates); null for a non-qualifier, a sample under that
-  gate, a null rate, or fewer than five qualifiers.
+  whose ft_rate_n is at least 720 field-goal attempts (the sample at which the rate
+  is half signal, rate_gates); null for a non-qualifier, a sample under that gate, a
+  null rate, or fewer than five qualifiers.
 opp_efg_pct_rank: >-
   Rank of opp_efg_pct within the season (the lowest value ranks 1; ties average),
   among teams that played at least half the most games any team played in the
-  season, whose opp_efg_pct_n is at least 1,900 opponent field-goal attempts (the
+  season, whose opp_efg_pct_n is at least 1,300 opponent field-goal attempts (the
   sample at which the rate was, on the fit seasons, half signal, rate_gates); null
   for a non-qualifier, a sample under that gate, a null rate, or fewer than five
   qualifiers.
 opp_tov_pct_rank: >-
   Rank of opp_tov_pct within the season (the highest value ranks 1; ties average),
   among teams that played at least half the most games any team played in the
-  season, whose opp_tov_pct_n is at least 960 defensive possessions (the sample at
+  season, whose opp_tov_pct_n is at least 350 defensive possessions (the sample at
   which the rate was, on the fit seasons, half signal, rate_gates); null for a
   non-qualifier, a sample under that gate, a null rate, or fewer than five
   qualifiers.
 opp_orb_pct_rank: >-
   Rank of opp_orb_pct within the season (the lowest value ranks 1; ties average),
   among teams that played at least half the most games any team played in the
-  season, whose opp_orb_pct_n is at least 1,200 opponent offensive-rebound chances
+  season, whose opp_orb_pct_n is at least 860 opponent offensive-rebound chances
   (the sample at which the rate was, on the fit seasons, half signal, rate_gates);
   null for a non-qualifier, a sample under that gate, a null rate, or fewer than
   five qualifiers.
 opp_ft_rate_rank: >-
   Rank of opp_ft_rate within the season (the lowest value ranks 1; ties average),
   among teams that played at least half the most games any team played in the
-  season, whose opp_ft_rate_n is at least 1,500 opponent field-goal attempts (the
+  season, whose opp_ft_rate_n is at least 880 opponent field-goal attempts (the
   sample at which the rate was, on the fit seasons, half signal, rate_gates); null
   for a non-qualifier, a sample under that gate, a null rate, or fewer than five
   qualifiers.

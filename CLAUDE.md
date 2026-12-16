@@ -129,10 +129,19 @@ and `wnba_stats/schedules/parquet/wnba_schedule_{E}.parquet`: one row per (seaso
 season only, 77 columns (adjusted ratings, SOS, SOV, pace, four factors, each with
 `_rank` / `_pct` / `_n`). It never reads the raw store. `nightly_wnba_season_refresh.sh` rebuilds and
 publishes it right after the v3 files land, so it is as fresh as the possessions; the
-daily compile rebuilds it from the same committed files. A season with no
-regular-season game played yet is skipped (sdv-py raises on preseason-only
-possessions, which would stop the rest of the run). Wins and losses match
-`wnba_stats/standings` (`tests/test_team_strength.py`). Tag `wnba_stats_team_strength`.
+daily compile rebuilds it from the same committed files. A season with no possessions
+from a played regular-season game yet is skipped, because sdv-py raises there and a raise
+stops the rest of the run. Wins and losses match `wnba_stats/standings` for 2026, the one
+season committed.
+**Backfill from the release files, not this tree:** pass `--base <dir>` holding
+`possessions/parquet/` and `schedules/parquet/` downloaded from the release. The tree's past
+seasons predate the 2026-12-11 release rebuild, and 1997-2016 (except 2000) count missed
+free throws as made there, up to 9% too many points; sdv-py raises on those.
+**First publish:** the tag has no manifest yet, so the publish exits 1 by design and the
+daily then skips that season's commit for every dataset. Publish the backfill by hand and run
+`python -m wnba_data_build.manifest build --tags wnba_stats_team_strength --publish` in the
+same sitting, before the first scheduled run.
+Tag `wnba_stats_team_strength`.
 
 **Inside the Game is stages 18-19** (`shot_quality`, `gravity`): stats.wnba.com
 `shotqualityleaders` / `gravityleaders` (LeagueID 10), flat `{params, <rows>: [...]}`
