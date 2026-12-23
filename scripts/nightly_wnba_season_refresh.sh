@@ -24,8 +24,8 @@
 # cutover (the backfill exits 1), and a gate failure refuses the v3 publish; both
 # exit 1 (alerted), and leaguedash still runs. leaguedash --strict fails the run too:
 # no proxy pool = exit 1 before any call; a table skipped on a stats.wnba.com error,
-# or empty after an earlier run wrote it = exit 3, after the rest publish.
-# The daily's stage 99 then sets
+# empty after an earlier run wrote it, or short a slice an earlier run had (its rows
+# stay, NM-0377) = exit 3, after the rest publish. The daily's stage 99 then sets
 # in_pbp from the v3 file this run commits, on its next run.
 #
 #   bash scripts/nightly_wnba_season_refresh.sh            # current season
