@@ -168,7 +168,7 @@ def test_possessions_get_bb_d7_flags() -> None:
     poss = pl.read_parquet(_TREE / "possessions" / "parquet" / "wnba_possessions_2025.parquet")
     games = poss.select("game_id").unique().sort("game_id").head(10)
     poss = poss.join(games, on="game_id", how="semi").drop(
-        *flags.POSSESSION_FLAGS_SCHEMA, strict=False
+        *flags.POSSESSION_FLAGS_SCHEMA, *flags.TWO_FOR_ONE_SCHEMA, strict=False
     )
     pbp = pl.read_parquet(_TREE / "pbp" / "parquet" / "wnba_play_by_play_2025.parquet").join(
         games, on="game_id", how="semi"
