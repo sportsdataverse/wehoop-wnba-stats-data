@@ -32,7 +32,7 @@ import polars as pl
 from .io import write_release_formats
 from .manifest import check_tags
 from .publish import upload_artifacts
-from .scrape.leaguedash import LeagueDashClient, build_mega, megas, variants
+from .scrape.leaguedash import LeagueDashClient, Variant, build_mega, megas, variants
 from .scrape.proxy import RoundRobin, load_proxies
 from .scrape.rate_limit import TokenBucket
 
@@ -45,6 +45,34 @@ _TAG = "wnba_stats_leaguedash"
 def _write(out: Path, table: str, season: int, df: pl.DataFrame) -> None:
     """Write all three released formats (parquet + rds + csv) for one table/season."""
     write_release_formats(df, out / _TAG, f"{table}_{season}")
+
+
+def _keep_vanished_slices(
+    df: pl.DataFrame, prior_path: Path, v: Variant
+) -> tuple[pl.DataFrame, list[str]]:
+    """Carry over the slices the prior file has and ``df`` lost.
+
+    A slice is one ``(season_type, *row-slice tags)`` combination, e.g.
+    ``("Playoffs", 5)`` for lineups. The client skips an empty slice, so one bad
+    answer would overwrite the prior file with a narrower table. A slice never
+    empties mid-season: keep its prior rows and return a label for each one, so
+    the run fails (NM-0377). A prior file that cannot be read is replaced, not
+    fatal: one truncated file must not stop every other table.
+    """
+    if not prior_path.exists():
+        return df, []
+    keys = ["season_type", *v.row_slices[0]]
+    try:
+        prior = pl.read_parquet(prior_path)
+        lost = prior.select(keys).unique().join(df.select(keys).unique(), on=keys, how="anti")
+    except Exception as exc:  # noqa: BLE001 - reported, and the run still fails
+        logger.warning("leaguedash_prior_unreadable %s: %s", prior_path.name, exc)
+        return df, ["prior file unreadable"]
+    if lost.is_empty():
+        return df, []
+    kept = prior.join(lost, on=keys, how="semi")
+    labels = ["/".join(map(str, row)) for row in lost.sort(keys).iter_rows()]
+    return pl.concat([df, kept], how="diagonal_relaxed"), labels
 
 
 def build(
@@ -63,7 +91,9 @@ def build(
     frames landed. Each skipped ``<table>_<season>`` is appended to ``skipped``
     when a list is passed -- an empty frame too, when an earlier run already
     wrote that table for the season (data does not vanish mid-season; an empty
-    2xx is an outage that would otherwise read as success).
+    2xx is an outage that would otherwise read as success). A table that lost only
+    some slices keeps the prior rows of those (:func:`_keep_vanished_slices`), is
+    written, and is appended as ``<table>_<season>[<slice>, ...]``.
     """
     if client is None:
         client = LeagueDashClient(RoundRobin(load_proxies()), TokenBucket(n_hits=1))
@@ -89,6 +119,12 @@ def build(
                 if skipped is not None and (out / _TAG / f"{v.table}_{season}.parquet").exists():
                     skipped.append(f"{v.table}_{season}")
                 continue
+            df, lost = _keep_vanished_slices(df, out / _TAG / f"{v.table}_{season}.parquet", v)
+            if lost:
+                label = f"{v.table}_{season}[{', '.join(lost)}]"
+                logger.warning("leaguedash_slice_lost %s", label)
+                if skipped is not None:
+                    skipped.append(label)
             frames[v.table] = df
             _write(out, v.table, season, df)
             written[f"{_TAG}/{v.table}"] = written.get(f"{_TAG}/{v.table}", 0) + df.height
@@ -139,7 +175,7 @@ def _parser() -> argparse.ArgumentParser:
         "--strict",
         action="store_true",
         help="exit 1 without scraping when no proxy pool loads, and exit 3 (after any "
-        "--publish) when a table was skipped (the droplet nightly)",
+        "--publish) when a table was skipped or lost a slice (the droplet nightly)",
     )
     return ap
 
@@ -172,7 +208,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         if result["failed"]:
             print(f"WARNING: {len(result['failed'])} file(s) failed to publish: {result['failed']}")
             if args.strict and skipped:  # 1 wins, but the skips still show in the log
-                print(f"ERROR: {len(skipped)} table(s) skipped: {' '.join(skipped)}")
+                print(f"ERROR: {len(skipped)} table(s) skipped or short a slice: {'; '.join(skipped)}")
             return 1
         # Season assets do not carry the manifest with them -- see manifest.py.
         if args.publish and not args.dry_run:
@@ -184,12 +220,12 @@ def main(argv: Optional[list[str]] = None) -> int:
                     f"python -m wnba_data_build.manifest build --tags {_TAG} --publish"
                 )
                 if args.strict and skipped:  # 1 wins, but the skips still show in the log
-                    print(f"ERROR: {len(skipped)} table(s) skipped: {' '.join(skipped)}")
+                    print(f"ERROR: {len(skipped)} table(s) skipped or short a slice: {'; '.join(skipped)}")
                 return 1
     if args.strict and skipped:
         # What landed is published above (3, not 1, tells the nightly so); the skips
         # still fail the run, so the cron alert fires instead of an exit 0 hiding them.
-        print(f"ERROR: {len(skipped)} table(s) skipped: {' '.join(skipped)}")
+        print(f"ERROR: {len(skipped)} table(s) skipped or short a slice: {'; '.join(skipped)}")
         return 3
     return 0
 
