@@ -3,7 +3,7 @@ name = "wehoop-wnba-stats-data-build"
 version = "0.1.0"
 requires-python = ">=3.11"
 dependencies = [
-    "sportsdataverse @ git+https://github.com/sportsdataverse/sportsdataverse-py@1846d7f3d9ae77cfcaca5cd275b631227ec48471",
+    "sportsdataverse @ git+https://github.com/sportsdataverse/sportsdataverse-py@beda69f59ba1a399b277b70cc9d8d40a30a5f8af",
     "polars>=2.0,<3",  # Expr.round(mode=) -- matchups_cli
     "pyarrow>=15.0",
     "curl-cffi>=0.15.0",
