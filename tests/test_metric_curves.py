@@ -55,6 +55,12 @@ def _league(curves: pl.DataFrame) -> pl.DataFrame:
     return curves.filter(pl.col("entity_type") == "league")
 
 
+def test_curve_shot_columns_are_unique():
+    """polars refuses a repeated projection, and sdv-py lists ``game_id`` itself since #1877."""
+    assert len(set(build._CURVE_SHOT_COLUMNS)) == len(build._CURVE_SHOT_COLUMNS)
+    assert "game_id" in build._CURVE_SHOT_COLUMNS
+
+
 @real
 def test_league_curve_sums_to_the_core_season_shots(curves, shots):
     assert "season_type_id" not in shots.columns, "the stage derives it from game_id"

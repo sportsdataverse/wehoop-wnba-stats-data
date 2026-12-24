@@ -253,7 +253,10 @@ def build_shots(pbp: pl.DataFrame) -> pl.DataFrame:
 
 #: What :func:`committed_shots` reads: the curve adapter's columns, with ``game_id``
 #: standing in for ``season_type_id`` (derived below -- the WNBA shots carry none).
-_CURVE_SHOT_COLUMNS = tuple(c for c in SHOT_ATTEMPT_COLUMNS if c != "season_type_id") + ("game_id",)
+#: Deduplicated: newer sdv-py releases list ``game_id`` themselves, and polars refuses a repeat.
+_CURVE_SHOT_COLUMNS = tuple(
+    dict.fromkeys([c for c in SHOT_ATTEMPT_COLUMNS if c != "season_type_id"] + ["game_id"])
+)
 
 
 def committed_shots(
