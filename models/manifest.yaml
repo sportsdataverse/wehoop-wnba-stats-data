@@ -42,6 +42,13 @@ suites:
         release_tag: wnba_playtype_impact
         wired_via: scripts/wnba_models.sh
         notes: "Offline (committed wnba_stats/matchups, 2023 on). Matchup dRAPM only: foul drawing and expected turnovers dropped for the WNBA (owner 2026-12-13; stats.wnba.com synergyplaytypes returns 0 rows, no Synergy mix). No schedule yet: run by hand."
+      game_stints:
+        stage: python/wnba_model_12_game_stints.py
+        wraps: wnba_model_publish game-stints
+        wraps_token: '"game-stints"'
+        release_tag: wnba_game_stints  # and wnba_game_units, wnba_game_on_off
+        wired_via: .github/workflows/wnba_game_stints.yml
+        notes: "No fitted model: tables built from the published releases, 1997 on. By hand only, dry_run defaults true. Nothing published yet: the first publish needs the owner's yes."
     # Per-engine pipelines (individualization directive 2026-09-01): parquet
     # handoffs under build_out/impact_engines/{season}/; stage 08 is the
     # consolidated build+publish (production CI path + schema authority).

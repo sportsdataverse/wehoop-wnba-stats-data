@@ -371,6 +371,14 @@ owner OK 2026-12-13, NM-0432: "Update daily in season") builds the current seaso
 `wnba_stats/current_impact/parquet`. A dispatch defaults to a dry run. Each new season needs its record in
 `models/box_prior_v2.json` (`export_box_prior_models.py ... --next YEAR`) before its first game; 2027 is in.
 
+**`wnba_game_stints`, `wnba_game_units`, `wnba_game_on_off`** (stage 12, 1997 on): player stints, lineup units and
+on/off per game, built from the published releases and checked against the final scores. By hand only
+(`.github/workflows/wnba_game_stints.yml`, a dry run by default); the first publish needs the owner's yes:
+
+```bash
+uv run python -m wnba_model_publish game-stints --seasons 2026 --out out/gs [--dry-run | --publish]
+```
+
 **`wnba_shot_value`** (stage 10) and **`wnba_playtype_impact`** (stage 11) build offline from this repo's committed
 tables and upload only with `--publish` (like `current-impact`; no schedule yet, run by hand):
 
