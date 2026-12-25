@@ -105,8 +105,8 @@ not run order.
 
 ## **What it produces**
 
-Each release holds its files as `parquet` plus, for most datasets, `rds` and `csv`. The `parquet` files are also
-committed here under `wnba_stats/<dataset>/parquet/`. A season is the calendar year it is played in.
+Each release holds its files as `parquet` plus, for most datasets, `rds` and `csv`. The `parquet` files of the stats datasets are also
+committed here under `wnba_stats/<dataset>/parquet/`; several model outputs are in the releases only. A season is the calendar year it is played in.
 
 | Release tag | What it holds | Seasons | R | Python |
 |---|---|---|---|---|
@@ -138,6 +138,8 @@ committed here under `wnba_stats/<dataset>/parquet/`. A season is the calendar y
 | [`wnba_current_impact`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/wnba_current_impact) | A current player rating, updated daily in season | 2007 to current | `load_wnba_current_impact()` | `load_wnba_current_impact()` |
 | [`wnba_shot_value`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/wnba_shot_value) | Points above expected by shot zone, for players and teams | 1997 to current | `load_wnba_shot_value_players()`, `load_wnba_shot_value_teams()` | `load_wnba_shot_value_players()`, `load_wnba_shot_value_teams()` |
 | [`wnba_playtype_impact`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/wnba_playtype_impact) | Defensive matchup ratings | 2023 to current | `load_wnba_playtype_impact()` | `load_wnba_playtype_impact()` |
+
+Some loaders are in the GitHub versions of the packages and reach CRAN and PyPI with the next releases.
 
 ### **Dataset inventory**
 
@@ -195,15 +197,17 @@ pbp = load_wnba_stats_pbp(seasons=[2026])
 
 | Command | What it does |
 |---|---|
-| `bash scripts/daily_wnba_stats_python_processor.sh -s 2026 -e 2026` | Builds the daily datasets for the season range, **publishes the releases** and commits the `parquet` files |
-| `python -m wnba_data_build --root <raw store> --seasons 2026 --out wnba_stats` | Builds the season locally. It uploads only with `--publish` |
+| `bash scripts/daily_wnba_stats_python_processor.sh -s 2026 -e 2026` | Builds the daily datasets for the season range, **publishes the releases** and commits the `parquet` files. Play-by-play, possessions, dashboards and ratings are built by the scripts below |
+| `uv run python -m wnba_data_build --root <raw store> --seasons 2026 --out wnba_stats` | Builds the same daily datasets locally. It uploads only with `--publish` |
 | `bash scripts/nightly_wnba_season_refresh.sh 2026 -n` | Builds the current season's play-by-play, possessions and dashboards, checks them and prints the upload plan. Without `-n` it publishes |
 | `bash scripts/leaguedash_backfill.sh` | Rebuilds the dashboards for past seasons. It can't publish |
-| `python -m wnba_data_build.manifest check` | Compares each release's season list with the files that are really there |
+| `uv run python -m wnba_data_build.manifest check` | Compares each release's season list with the files that are really there |
 
-- **Reprocess or recreate:** everything above except the dashboards rebuilds from the stored JSON in `wehoop-wnba-stats-raw`. To fetch a game again, run the scrapers there. The dashboards are fetched from stats.wnba.com, which doesn't answer cloud servers.
+- **Reprocess or recreate:** everything above except the dashboards rebuilds from the stored JSON in `wehoop-wnba-stats-raw`. To fetch a game again, run the scrapers there. The dashboards are fetched from stats.wnba.com, which doesn't answer cloud servers, so the commands that build them need the proxy settings (`PROXY_ENDPOINT`, `PROXY_KEY`, `PROXY_PKG`).
+- **The nightly script reads a local copy of the raw store.** Set `WNBA_RAW_STORE` if it isn't in the default place.
+- **The player ratings** are built by `scripts/nightly_wnba_impact.sh`.
 - **When it runs:** `daily_wnba_stats.yml` starts when `wehoop-wnba-stats-raw` pushes new files. The draft runs once a year, on April 15 and 16 (`annual_wnba_stats_draft.yml`).
-- **After adding a season to a release,** rebuild that release's season list with `python -m wnba_data_build.manifest build --tags <tag> --publish`. The R loaders read it to see which seasons exist.
+- **After adding a season to a release,** rebuild that release's season list with `uv run python -m wnba_data_build.manifest build --tags <tag> --publish`. The R loaders read it to see which seasons exist.
 
 ## **Repository layout**
 
@@ -393,12 +397,12 @@ Model release tags published from here: `wnba_player_impact`, `wnba_current_impa
   uv run pytest -q -m "not archive"
   uv run ruff check python tests
   uv run python -m wnba_data_build.docs --check --no-live
-  for f in scripts/*.sh; do bash -n "$f"; done
+  (for f in scripts/*.sh; do bash -n "$f" || exit 1; done)
   ```
 
 - **Secrets (names only):** `SDV_GH_TOKEN` uploads to `sportsdataverse-data` and commits to this repository.
 - **The dataset inventory above is generated** by `python -m wnba_data_build.docs`. Don't edit it by hand.
-- Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
+- Contributions are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) has the commit and pull request rules; run the checks above instead of its R package steps.
 
 ## **The SportsDataverse**
 
