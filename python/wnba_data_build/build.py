@@ -71,6 +71,12 @@ def frame_from_result_set(
     return df
 
 
+#: Endpoints captured one file per team, so a capture's name is a team id and not
+#: a parameter slug. Upstream gives them no season type: the published
+#: ``season_type`` column stays, empty, instead of repeating ``team_id``.
+TEAM_FILE_ENDPOINTS = frozenset({"commonteamroster"})
+
+
 def _variant_columns(variant: str | None) -> dict[str, str]:
     """Carry a capture's varying parameters into the frame as columns.
 
@@ -108,6 +114,10 @@ def build_season_dataset(root: str | Path, dataset: Dataset, season: int) -> pl.
     for variant, payload in variants:
         headers, rows = raw.result_set(payload, dataset.result_set)
         if not headers:
+            continue
+        if dataset.endpoint in TEAM_FILE_ENDPOINTS:
+            df = frame_from_result_set(headers, rows, {"season": season})
+            frames.append(df.with_columns(pl.lit(None, dtype=pl.Utf8).alias("season_type")))
             continue
         extra = {"season": season, **_variant_columns(variant)}
         frames.append(frame_from_result_set(headers, rows, extra))

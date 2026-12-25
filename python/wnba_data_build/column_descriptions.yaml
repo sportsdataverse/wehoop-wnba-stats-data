@@ -24,9 +24,9 @@ season_id: >-
 season_type: >-
   First underscore-separated field of the raw capture's filename, which for a
   season-type-partitioned endpoint IS the season type: "regular-season" or
-  "playoffs" (lower-case and hyphenated, not "Regular Season"). On rosters and
-  coaches the captures are partitioned by TEAM, so this column repeats team_id
-  and carries no season-type meaning -- a known defect, see those pages.
+  "playoffs" (lower-case and hyphenated, not "Regular Season"). Empty on
+  rosters and coaches, which are captured per TEAM and have no season type;
+  their older files repeat team_id here, see those pages.
 season_type_id: >-
   Leading digit of season_id encoding the season type (2 = regular season,
   4 = playoffs).

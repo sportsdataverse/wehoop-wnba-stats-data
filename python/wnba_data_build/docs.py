@@ -114,17 +114,12 @@ NIGHTLY_AUTOMATION = (
 
 
 #: rosters and coaches both come from the team-partitioned commonteamroster
-#: capture, so they inherit the same mislabelled column.
+#: capture, which has no season type.
 _TEAM_PARTITIONED_SEASON_TYPE = (
-    "**Ignore the `season_type` column here — it is a mislabelled copy of "
-    "`team_id`.** `commonteamroster` is captured one file per team, and the "
-    "builder names a capture's variant fields positionally from the filename "
-    "(`{season_type}_{measure_type}_{per_mode}`), which is right for the "
-    "season-type-partitioned endpoints and wrong for this one: the team id "
-    "lands in `season_type`. Upstream ships no season type on this endpoint at "
-    "all. The column is present in the published assets, so it is documented "
-    "rather than silently dropped; removing it changes the published shape and "
-    "is tracked as its own change."
+    "**`season_type` is empty here.** `commonteamroster` is captured one file per "
+    "team and stats.wnba.com gives it no season type. The column stays so the "
+    "published shape does not change. Files built before the fix repeat "
+    "`team_id` in it: ignore those values."
 )
 
 #: Dataset key -> what a consumer needs to know before trusting the frame.
