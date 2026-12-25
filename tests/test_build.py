@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
 
+import polars as pl
 import pytest
 from wnba_data_build import build
 from wnba_data_build.datasets import BY_KEY, DATASETS, RELEASE_TAGS
@@ -249,3 +251,21 @@ def test_shots_pre_2013_threes_restored_and_unlocated_threes_null() -> None:
     assert located["shot_distance"].min() >= 19
     twos_in = raw.filter(pl.col("is_field_goal") == 1, pl.col("shot_value") == 2)["shot_distance"]
     assert shots.filter(pl.col("shot_value") == 2)["shot_distance"].to_list() == twos_in.to_list()
+
+
+# -- captures filed one per team -------------------------------------------------
+
+#: Real ``commonteamroster`` captures of two teams, copied unchanged from
+#: wehoop-wnba-stats-raw on 2026-12-25.
+TEAM_FILES = Path(__file__).parent / "fixtures" / "commonteamroster"
+
+
+@pytest.mark.parametrize("key,rows", [("rosters", 30), ("coaches", 15)])
+def test_team_files_leave_season_type_empty(tmp_path: Path, key: str, rows: int) -> None:
+    """The team id in the file name used to be published as ``season_type``."""
+    shutil.copytree(TEAM_FILES, tmp_path / "commonteamroster")
+    df = build.build_season_dataset(tmp_path, BY_KEY[key], 2026)
+    assert df.height == rows
+    assert df["team_id"].n_unique() == 2
+    assert df.schema["season_type"] == pl.Utf8
+    assert df["season_type"].null_count() == rows

@@ -158,7 +158,8 @@ def test_player_game_logs_page_matches_builder_output():
     assert "player_id.is_not_null()" in page, "the working filter should be named"
 
 
-def test_team_partitioned_pages_flag_the_mislabelled_season_type():
+def test_team_partitioned_pages_explain_the_empty_season_type():
     for dataset in ("rosters", "coaches"):
         page = dataset_page(dataset, live=False)
-        assert "mislabelled copy of `team_id`" in page, f"{dataset} missing the warning"
+        assert "`season_type` is empty here" in page, f"{dataset} missing the caveat"
+        assert "repeat `team_id` in it" in page, f"{dataset} should warn about older files"
