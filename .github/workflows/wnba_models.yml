@@ -33,6 +33,11 @@ on:
         type: boolean
         default: true
 
+# Shared with war_halving.yml: two publishers of one release would overwrite each other's card.
+concurrency:
+  group: wnba-player-impact-publish
+  cancel-in-progress: false
+
 permissions:
   contents: read
 
