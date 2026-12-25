@@ -107,7 +107,7 @@ def release_assets(
             ]
         )
     except subprocess.CalledProcessError as exc:
-        if "not found" in (exc.stderr or "").lower():
+        if "release not found" in (exc.stderr or "").lower():
             return []
         raise
     rows = []

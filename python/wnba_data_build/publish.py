@@ -27,11 +27,42 @@ Runner = Callable[[list[str]], str]
 ExistsCheck = Callable[[str, str], bool]
 
 
+def _why_not_found(args: list[str]) -> str:
+    """The real reason behind a ``gh release`` command's "release not found".
+
+    gh looks a tag up twice at once, REST for a published release and GraphQL for a draft, and says
+    "release not found" when either one does. A spent hourly request limit (GraphQL has its own) or a
+    5xx is hidden that way for a release that exists, so ask REST alone: only its 404 means missing.
+    """
+    flag = "--repo" if "--repo" in args else "-R"
+    repo = args[args.index(flag) + 1]
+    try:
+        p = subprocess.run(
+            ["gh", "api", f"repos/{repo}/releases/tags/{args[2]}", "--silent"],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+    except subprocess.TimeoutExpired:
+        return "release lookup timed out"
+    if p.returncode == 0:
+        return "gh missed the tag, but the release exists"
+    why = (p.stderr or "").strip()
+    if "HTTP 404" in why:
+        return "release not found"
+    return why or "gh failed without a reason"
+
+
 def _gh_runner(args: list[str]) -> str:
-    """Run `gh <args>`, returning stdout. Raises on non-zero."""
-    return subprocess.run(
-        ["gh", *args], check=True, capture_output=True, text=True, timeout=_GH_TIMEOUT
-    ).stdout
+    """Run `gh <args>`, returning stdout. Raises on non-zero, with the real reason in ``stderr``."""
+    try:
+        return subprocess.run(
+            ["gh", *args], check=True, capture_output=True, text=True, timeout=_GH_TIMEOUT
+        ).stdout
+    except subprocess.CalledProcessError as exc:
+        if args[0] == "release" and "release not found" in (exc.stderr or "").lower():
+            exc.stderr = _why_not_found(args)
+        raise
 
 
 def _release_digests(tag: str, repo: str, run: Runner) -> Optional[dict[str, str]]:
@@ -55,7 +86,7 @@ def _release_digests(tag: str, repo: str, run: Runner) -> Optional[dict[str, str
         )
     except subprocess.CalledProcessError as exc:
         stderr = exc.stderr if isinstance(exc.stderr, str) else ""
-        if "404" in stderr or "not found" in stderr.lower():
+        if "HTTP 404" in stderr:
             return None
         raise RuntimeError(f"gh api releases/tags/{tag} --repo {repo} failed: {stderr}") from exc
     return dict(ln.split("\t", 1) for ln in (out or "").splitlines() if "\t" in ln)
@@ -162,7 +193,7 @@ def published_seasons(tag: str, repo: str, *, runner: Optional[Runner] = None) -
         # failure (auth, permission, rate limit) must surface, not masquerade as
         # "nothing published" (which would trigger a full, multi-hour recompile).
         stderr = (exc.stderr or "").lower()
-        if "not found" in stderr:
+        if "release not found" in stderr:
             return set()
         raise
     return {int(m.group(1)) for line in (out or "").splitlines() if (m := _SEASON_RE.search(line))}
