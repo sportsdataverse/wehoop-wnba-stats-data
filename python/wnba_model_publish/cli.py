@@ -484,7 +484,11 @@ def main(argv=None) -> int:
             # Publish floors (models/REGISTRY.md). Runs on EVERY invocation, not
             # only the publishing ones: a build whose gates fail must be visible
             # in the ad-hoc run that produced it, not first at upload time.
-            check_publish_floors(Path(args.out), [b["season"] for b in built])
+            check_publish_floors(
+                Path(args.out),
+                [b["season"] for b in built],
+                replacement_level=args.replacement_level,
+            )
         if built and not args.dry_run:
             # Both json sidecars on the release are canonical (the SPM sidecar: one
             # record per published season; the card: every published season + the

@@ -182,12 +182,36 @@ SCALE_BANDS: dict[str, tuple[float, float]] = {
 #: inside the global band. Left in, it would hide that collapse if it ever came back.
 SCALE_BAND_EXCEPTIONS: dict[tuple[int, str], tuple[float, float]] = {}
 
+#: Regular-season wins above replacement for each game played, and the minutes one game holds (two teams,
+#: five players). Unlike the bands above, the ceiling is arithmetic and not drawn from our own values: a
+#: game has one win, so at 1.0 a team of replacement players would win nothing. The files published until
+#: 2026-12-25 counted every possession twice and read 0.73 - 1.39. Observed
+#: once corrected: 0.36 (1997) - 0.70 (2014).
+#: Both numbers hold for the published replacement level only (``builders.DEFAULT_REPLACEMENT_LEVEL``).
+WAR_BAND_REPLACEMENT_LEVEL = -2.0
+WAR_PER_GAME_BAND = (0.2, 1.0)
+MINUTES_PER_GAME = 2 * 5 * 40
+#: Points per win is fitted on the season so far, so a young season's number means little.
+WAR_MIN_GAMES = 100
 
-def scale_checks(frames: dict[int, pl.DataFrame]) -> list[dict]:
+
+def war_per_game(frame: pl.DataFrame) -> Optional[float]:
+    """``None`` when the frame lacks ``war`` or ``min``, or holds fewer than ``WAR_MIN_GAMES`` games."""
+    if not {"war", "min", "season_type"} <= set(frame.columns):
+        return None
+    war, minutes = _rs(frame).select(pl.col("war").sum(), pl.col("min").sum()).row(0)
+    games = minutes / MINUTES_PER_GAME
+    return war / games if games >= WAR_MIN_GAMES else None
+
+
+def scale_checks(
+    frames: dict[int, pl.DataFrame], *, replacement_level: float = WAR_BAND_REPLACEMENT_LEVEL
+) -> list[dict]:
     """Evaluate every season's qualified level against SCALE_BANDS.
 
     A season with too few qualified players to measure is SKIPPED, which is not
-    PASS -- the printed table says which seasons actually ran.
+    PASS -- the printed table says which seasons actually ran. So is WAR at a
+    replacement level its band was not drawn for.
     """
     out: list[dict] = []
     for season in sorted(frames):
@@ -209,7 +233,20 @@ def scale_checks(frames: dict[int, pl.DataFrame]) -> list[dict]:
             "mean_adj_rapm": qualified["adj_rapm"].mean(),
             "sd_adj_rapm": qualified["adj_rapm"].std(),
         }
-        for name, band in SCALE_BANDS.items():
+        bands = dict(SCALE_BANDS)
+        if replacement_level != WAR_BAND_REPLACEMENT_LEVEL:
+            out.append(
+                {
+                    "season": season,
+                    "gate": "war_per_game",
+                    "status": "SKIPPED",
+                    "reason": f"no band for a replacement level of {replacement_level}",
+                }
+            )
+        elif (per_game := war_per_game(frame)) is not None:
+            stats["war_per_game"] = per_game
+            bands["war_per_game"] = WAR_PER_GAME_BAND
+        for name, band in bands.items():
             lo, hi = SCALE_BAND_EXCEPTIONS.get((season, name), band)
             observed = stats[name]
             if observed is None:
@@ -318,7 +355,12 @@ def load_frames_from_release(seasons: Iterable[int]) -> dict[int, pl.DataFrame]:
     return frames
 
 
-def check_publish_floors(out_dir: Path, seasons: Iterable[int]) -> dict:
+def check_publish_floors(
+    out_dir: Path,
+    seasons: Iterable[int],
+    *,
+    replacement_level: float = WAR_BAND_REPLACEMENT_LEVEL,
+) -> dict:
     """Publish-blocking gate: evaluate the built seasons, record the report in the
     model card, and refuse (``SystemExit``) on any FAIL. SKIPPED never blocks and
     never counts as a pass — the printed table says which gates actually ran.
@@ -326,7 +368,9 @@ def check_publish_floors(out_dir: Path, seasons: Iterable[int]) -> dict:
     out_dir = Path(out_dir)
     seasons = sorted(int(s) for s in seasons)
     report = gate_report(load_frames_from_dir(out_dir, seasons))
-    scale = scale_checks(load_frames_from_dir(out_dir, seasons))
+    scale = scale_checks(
+        load_frames_from_dir(out_dir, seasons), replacement_level=replacement_level
+    )
     report["scale"] = scale
     scale_failed = [c for c in scale if c["status"] == "FAIL"]
     scale_ran = [c for c in scale if c["status"] != "SKIPPED"]
