@@ -120,3 +120,56 @@ def test_upload_artifacts_tolerates_create_race(tmp_path):
     )
     assert res["uploaded"] == 1
     assert res["failed"] == []
+
+
+@pytest.mark.parametrize(
+    "answer, seasons",
+    [
+        ("gh: Not Found (HTTP 404)", set()),
+        ("gh: API rate limit exceeded (HTTP 403)", None),
+        ("", None),
+        ("gh missed the tag, but the release exists", None),
+        ("release lookup timed out", None),
+    ],
+)
+def test_release_not_found_is_believed_only_after_a_404(monkeypatch, capsys, answer, seasons):
+    """At the request limit gh says "release not found" of a release that exists."""
+    from wnba_data_build import publish
+
+    asked = []
+
+    def run(cmd, **kwargs):
+        asked.append(cmd)
+        if cmd[1] == "api":
+            if "timed out" in answer:
+                raise subprocess.TimeoutExpired(cmd, 60)
+            return subprocess.CompletedProcess(cmd, 0 if "exists" in answer else 1, "", answer)
+        raise subprocess.CalledProcessError(1, cmd, "", "release not found")
+
+    monkeypatch.setattr(publish.subprocess, "run", run)
+    if seasons is None:  # unknown is not "nothing published": that would recompile every season
+        with pytest.raises(subprocess.CalledProcessError) as e:
+            publish.published_seasons("t", "o/r")
+        assert e.value.stderr == (answer or "gh failed without a reason")
+        assert e.value.stderr in capsys.readouterr().err
+    else:
+        assert publish.published_seasons("t", "o/r") == seasons
+    assert asked[1] == ["gh", "api", "repos/o/r/releases/tags/t", "--silent"]
+
+
+def test_a_rate_limit_whose_ids_hold_404_is_not_a_missing_release(monkeypatch):
+    import subprocess
+
+    import pytest
+    from wnba_data_build import publish as mod
+
+    err = "gh: API rate limit exceeded for user ID 14043. (HTTP 403)"
+
+    def run(args, **kwargs):
+        if kwargs.get("check"):
+            raise subprocess.CalledProcessError(1, args, "", err)
+        return subprocess.CompletedProcess(args, 1, "", err)
+
+    monkeypatch.setattr(mod.subprocess, "run", run)
+    with pytest.raises((RuntimeError, subprocess.CalledProcessError)):
+        mod._release_digests("t", "o/r", mod._gh_runner)
