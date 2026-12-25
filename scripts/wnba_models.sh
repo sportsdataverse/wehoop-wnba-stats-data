@@ -2,7 +2,7 @@
 # Numbered WNBA model stages driver — run all stages in order, or a subset.
 #
 # Usage:
-#   scripts/wnba_models.sh                  # all stages in numbered order, except 09-11 (need args)
+#   scripts/wnba_models.sh                  # all stages in numbered order, except 09-12 (need args)
 #   scripts/wnba_models.sh 01 05            # by stage number
 #   scripts/wnba_models.sh ep xyac          # by model name
 #   scripts/wnba_models.sh --force 06       # pass --force through to the stages
@@ -10,6 +10,7 @@
 #   WNBA_MODELS_ARGS="--seasons 2007:2026 --out out/ci --raw-store-dir RAW" scripts/wnba_models.sh 09
 #   WNBA_MODELS_ARGS="--seasons 1997:2026 --out out/sv" scripts/wnba_models.sh 10
 #   WNBA_MODELS_ARGS="--seasons 2023:2026 --out out/pt" scripts/wnba_models.sh 11
+#   WNBA_MODELS_ARGS="--seasons 2026 --out out/gs --dry-run" scripts/wnba_models.sh 12
 #
 # Stage list = python/wnba_model_NN_<family>.py (single home:
 # models/manifest.yaml; tests/test_model_manifest.py keeps them in lockstep).
@@ -34,11 +35,11 @@ mapfile -t ALL < <(ls python/wnba_model_[0-9][0-9]_*.py | sort)
 
 SELECTED=()
 if [ "$#" -eq 0 ]; then
-  # 09-11 (current impact, shot value, playtype impact) need --seasons/--out: run them by number with
+  # 09-12 (current impact, shot value, playtype impact, game stints) need --seasons/--out: run them by number with
   # WNBA_MODELS_ARGS
   for f in "${ALL[@]}"; do
     case "$(basename "${f}")" in
-      wnba_model_09_*|wnba_model_10_*|wnba_model_11_*) ;;
+      wnba_model_09_*|wnba_model_10_*|wnba_model_11_*|wnba_model_12_*) ;;
       *) SELECTED+=("${f}") ;;
     esac
   done
@@ -56,7 +57,7 @@ else
       fi
     done
     if [ -z "${hit}" ]; then
-      echo "FATAL: unknown stage '${want}' (numbers 01-11 or model names)" >&2
+      echo "FATAL: unknown stage '${want}' (numbers 01-12 or model names)" >&2
       exit 1
     fi
   done

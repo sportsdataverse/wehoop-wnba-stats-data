@@ -342,6 +342,20 @@ def build_parser() -> argparse.ArgumentParser:
     )
     _add_repo_dry(pt)
 
+    gs = sub.add_parser(
+        "game-stints",
+        help="Build (+ upload) per-game player stints, lineup units and on/off, "
+        "wnba_game_{stints,units,on_off}_{season} (stage 12).",
+    )
+    gs.add_argument("--seasons", required=True, type=_parse_seasons, help="Calendar seasons, 1997 or later.")
+    gs.add_argument("--out", required=True, help="Output directory, empty or not there yet.")
+    gs.add_argument(
+        "--publish",
+        action="store_true",
+        help="Upload every built season to its table's release tag (new tags: the first publish is the owner's call).",
+    )
+    _add_repo_dry(gs)
+
     up = sub.add_parser(
         "upload",
         help="Upload an already-built artifact directory to a release (no recompute; --dry-run is fully network-free).",
@@ -579,6 +593,10 @@ def main(argv=None) -> int:
         )
         card = write_card(DATASET, Path(args.out), built, CARD) if built else None
         return _publish_built(args, built, f"{DATASET}_", _PLAYTYPE_RELEASE_NOTES, card)
+    elif args.cmd == "game-stints":
+        from . import game_stints
+
+        return game_stints.run(args)
     elif args.cmd == "upload":
         res = upload_artifacts(
             args.artifacts_dir,
