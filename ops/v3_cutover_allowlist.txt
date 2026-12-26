@@ -1,0 +1,13 @@
+# Known findings of the v3 publish gate, one SEASON:FAMILY=reason a line. All are faults of the
+# source, seen in the test build of 1997 to 2026 (December 26, 2026) and allowed by the owner that day.
+# Read by .github/workflows/wnba_v3_rebuild.yml. Add a line only for a finding someone has explained.
+1997:play_by_play=five games whose plays end on another score than the official one
+1998:play_by_play=two games end on another score; 1029800096 has no plays at the source
+1998:build=1029800096 has no plays at the source
+1999:play_by_play=one game ends on another score
+2000:play_by_play=two games end on another score
+2006:play_by_play=one game ends on another score; 1020600130 has no plays at the source
+2006:build=1020600130 has no plays at the source
+2018:play_by_play=1021800162 has no plays at the source
+2018:build=1021800162 has no plays at the source
+2026:play_by_play=Finals Game 7 (1042600307) is missing from the older play-by-play file it is compared with
