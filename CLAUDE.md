@@ -373,7 +373,8 @@ owner OK 2026-12-13, NM-0432: "Update daily in season") builds the current seaso
 
 **`wnba_game_stints`, `wnba_game_units`, `wnba_game_on_off`** (stage 12, 1997 on): player stints, lineup units and
 on/off per game, built from the published releases and checked against the final scores. By hand only
-(`.github/workflows/wnba_game_stints.yml`, a dry run by default); the first publish needs the owner's yes:
+(`.github/workflows/wnba_game_stints.yml`, a dry run by default); the first publish was approved 2026-12-26.
+That workflow installs a newer sportsdataverse than the lock, for itself only:
 
 ```bash
 uv run python -m wnba_model_publish game-stints --seasons 2026 --out out/gs [--dry-run | --publish]
