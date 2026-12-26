@@ -6,8 +6,8 @@ name: WNBA Current Impact (daily in season)
 # wnba_stats/current_impact/parquet (parquet only in the tree, as player_impact).
 # Owner-approved 2026-12-13 (NM-0432): GitHub Actions, "Update daily in season",
 # May-October; idle off-season. The ratings stay weekly as-of dates (opening
-# night, then weekly, plus the day after the latest game): a daily run only
-# moves the newest date forward.
+# night, then weekly) plus the latest game day and the day after it: the ratings
+# before and after the last night of games, which move forward with every run.
 #
 # No stats.wnba.com calls. Every input is already on GitHub: the leaguegamelog,
 # playerindex and leaguedashplayerbiostats captures are read from the committed

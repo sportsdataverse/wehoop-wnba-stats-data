@@ -1,9 +1,9 @@
 """WNBA current impact (NM-0407, release ``wnba_current_impact``): the weekly current rating per player.
 
-``wnba_current_impact`` at opening night and every 7 days after it, one row per player per as-of date, from
-the games before the date only. The WNBA sibling of hoopR-nba-stats-data ``prior_informed`` (BB-D39): the
-same filter, with the WNBA's own box prior models and filter SDs (sportsdataverse
-``sportsdataverse.wnba.wnba_current_impact``).
+``wnba_current_impact`` at opening night, every 7 days after it and the day after the last game (for the newest
+season its last game day too), one row per player per as-of date, from the games before the date only. The
+WNBA sibling of hoopR-nba-stats-data ``prior_informed`` (BB-D39): the same filter, with the WNBA's own box
+prior models and filter SDs (sportsdataverse ``sportsdataverse.wnba.wnba_current_impact``).
 
 Inputs are read offline:
 
@@ -322,6 +322,28 @@ def eval_dates(game_dates: pl.Series) -> list[dt.date]:
     ]
 
 
+def with_prior(rated: pl.DataFrame, prior: pl.DataFrame) -> pl.DataFrame:
+    """``rated`` (rows of one date) with that date's own box prior in force instead of the one it was read at.
+
+    A rating is the prior plus the filter's deviation, and a date's deviation comes from the games before it,
+    so the prior in force on the date only shifts the level (a player the prior does not list gets 0). The twin
+    of hoopR-nba-stats-data ``prior_informed.with_prior``: change both together.
+    """
+    own = prior.select("player_id", _o="o_prior", _d="d_prior")
+    return (
+        rated.join(own, on="player_id", how="left", maintain_order="left")
+        .with_columns(pl.col("_o", "_d").fill_null(0.0))
+        .with_columns(
+            o_current_impact=pl.col("o_current_impact") - pl.col("o_prior") + pl.col("_o"),
+            d_current_impact=pl.col("d_current_impact") - pl.col("d_prior") + pl.col("_d"),
+            o_prior="_o",
+            d_prior="_d",
+        )
+        .with_columns(current_impact=pl.col("o_current_impact") + pl.col("d_current_impact"))
+        .select(rated.columns)
+    )
+
+
 def _today() -> dt.date:
     return dt.date.today()
 
@@ -339,7 +361,9 @@ def build_wnba_current_impact(
 
     The filter runs over every regular season from :data:`CURRENT_IMPACT_START` to ``max(seasons)``, with a
     window box prior (``wnba_current_impact_prior``: the 365 days of box lines before the date, scored with
-    that season's model) at each as-of date. A season's file holds its as-of dates (:func:`eval_dates`);
+    that season's model) at each as-of date. A season's file holds its as-of dates (:func:`eval_dates`); the
+    newest one's also holds its last game day, so its last two dates are the ratings before and after the last
+    night of games. That day is rated with its own prior, and adding it changes no other date (:func:`with_prior`).
     ``season`` is that season and ``off_poss`` / ``def_poss`` count its possessions before the date (0 on
     opening night), and a player is listed while her last game is within :data:`ACTIVE_DAYS` of the date.
     Zero is league average: each date's ratings are shifted by one amount per side
@@ -403,7 +427,7 @@ def build_wnba_current_impact(
             raise ValueError(f"season {s} has no regular-season possessions in {poss_dir}")
         return poss.select(_KEEP), lp, lt
 
-    poss_all, priors, dates = [], [], {}
+    poss_all, priors, dates, night = [], [], {}, None
     prev = season(start - 1)
     for s in run:
         cur = season(s)
@@ -412,6 +436,12 @@ def build_wnba_current_impact(
         dates[s] = eval_dates(cur[0]["game_date"])
         for d in dates[s]:
             priors.append(wnba_current_impact_prior(cat[1], cat[2], cat[0], bio, models[s], d))
+        last_day = cur[0]["game_date"].max()
+        if s == run[-1] and last_day not in dates[s]:
+            # Kept out of `priors`: the filter would re-read it for that night's games and move the newest date.
+            own = wnba_current_impact_prior(cat[1], cat[2], cat[0], bio, models[s], last_day)
+            night = (last_day, own)
+            dates[s] = sorted([*dates[s], last_day])
         poss_all.append(cur[0])
         prev = cur
         print(
@@ -420,7 +450,13 @@ def build_wnba_current_impact(
 
     every = [d for s in want for d in dates[s]]
     played = pl.concat(poss_all, how="diagonal_relaxed")
-    rating = center_current_impact(wnba_current_impact(played, pl.concat(priors), every), played)
+    rating = wnba_current_impact(played, pl.concat(priors), every)
+    if night:
+        on = pl.col("as_of") == night[0]
+        rating = pl.concat([rating.filter(~on), with_prior(rating.filter(on), night[1])])
+        rating = rating.sort("as_of", "player_id")
+    # After the night's prior goes in, so that date has the same zero as the others.
+    rating = center_current_impact(rating, played)
     results = []
     for s in want:
         f = (

@@ -16,6 +16,8 @@ from wnba_model_publish.cli import build_parser
 
 FX = Path(__file__).parent / "fixtures" / "current_impact"
 OPENING = dt.date(2015, 6, 5)
+#: The slice's last game day.
+NIGHT = dt.date(2015, 6, 16)
 
 
 @pytest.fixture(scope="module")
@@ -71,10 +73,11 @@ def test_current_impact_build(models, store, tmp_path):
     (res,) = _build(models, store, tmp_path / "out")
     out = pl.read_parquet(res["path"])
     assert res["rows"] == out.height > 0 and res["season"] == 2015
-    # weekly, then the day after the slice's last game day (2015-06-16) so its last games are read
+    # weekly, then the slice's last game day (2015-06-16) and the day after it: before and after that night
     assert out["as_of"].unique().sort().to_list() == [
         OPENING,
         dt.date(2015, 6, 12),
+        NIGHT,
         dt.date(2015, 6, 17),
     ]
     assert out["season"].unique().to_list() == [
@@ -111,7 +114,7 @@ def _league_average(out, poss, side) -> dict[dt.date, float]:
 def test_current_impact_zero_is_the_league_average_on_every_date(
     models, store, tmp_path, monkeypatch
 ):
-    """Opening night, the weekly date and the day after the last game."""
+    """Opening night, the weekly date, the last game day (its own prior) and the day after it."""
     out = pl.read_parquet(_build(models, store, tmp_path / "a")[0]["path"])
     seen = []
 
@@ -124,7 +127,7 @@ def test_current_impact_zero_is_the_league_average_on_every_date(
     (poss,) = seen
     for side in ("off", "def"):
         got = _league_average(out, poss, side)
-        assert len(got) == 3
+        assert len(got) == 4
         np.testing.assert_allclose(list(got.values()), 0, atol=1e-9)
         # the build without the centering is off zero, so the check can fail
         assert max(abs(v) for v in _league_average(raw, poss, side).values()) > 0.01
@@ -135,6 +138,67 @@ def test_current_impact_zero_is_the_league_average_on_every_date(
         shift = pl.col(c) - pl.col(f"{c}_raw")
         spread = both.group_by("as_of").agg(d=shift.max() - shift.min())
         assert spread["d"].max() < 1e-12
+
+
+def _same(a: pl.DataFrame, b: pl.DataFrame) -> None:
+    """Same rows, ids and counts equal, floats within 1e-12 (reruns differ in the last bit)."""
+    a, b = (f.sort("as_of", "player_id") for f in (a, b))
+    assert a.columns == b.columns and a.height == b.height > 0
+    for c in a.columns:
+        if a[c].dtype.is_float():
+            np.testing.assert_allclose(a[c], b[c], rtol=0, atol=1e-12, err_msg=c)
+        else:
+            assert a[c].equals(b[c]), c
+
+
+def _played_through(store, last: str) -> None:
+    """Cut the store's 2015 logs and possessions to the games through ``last``."""
+    _drop_poss(store, 2015, lambda d: d <= last)
+    for name in ("regular-season", "regular-season_p"):
+        f = store[0] / "leaguegamelog" / "2015" / f"{name}.json"
+        _rows(f, lambda d: str(d["GAME_DATE"])[:10] <= last)
+
+
+def test_the_last_game_day_is_what_the_run_before_that_night_rated(models, store, tmp_path):
+    """June 7, the day after June 6's games: the run after June 7's games keeps the ratings the run before
+    them had as its newest date, every column. Read at opening night's prior they would differ."""
+    night = dt.date(2015, 6, 7)
+    _played_through(store, "2015-06-07")
+    full = pl.read_parquet(_build(models, store, tmp_path / "a")[0]["path"])
+    assert full["as_of"].unique().sort().to_list() == [OPENING, night, dt.date(2015, 6, 8)]
+    _played_through(store, "2015-06-06")
+    prev = pl.read_parquet(_build(models, store, tmp_path / "b")[0]["path"])
+    assert prev["as_of"].max() == night
+    got = full.filter(pl.col("as_of") == night)
+    _same(got, prev.filter(pl.col("as_of") == night))
+    first = full.filter(pl.col("as_of") == OPENING).select("player_id", w="o_prior")
+    moved = got.join(first, on="player_id").select((pl.col("o_prior") - pl.col("w")).abs().max())
+    assert moved.item() > 0.1
+
+
+def test_the_last_game_day_changes_no_other_date(models, store, tmp_path, monkeypatch):
+    """The dates published before the game day was added come out the same."""
+    full = pl.read_parquet(_build(models, store, tmp_path / "a")[0]["path"])
+    seen = []
+    real = C.wnba_current_impact
+
+    def without_night(poss, priors, every):
+        seen.append(priors["prior_date"].unique())
+        return real(poss, priors, [d for d in every if d != NIGHT])
+
+    monkeypatch.setattr(C, "wnba_current_impact", without_night)
+    monkeypatch.setattr(C, "with_prior", lambda rated, prior: rated)
+    old = pl.read_parquet(_build(models, store, tmp_path / "b")[0]["path"])
+    assert NIGHT not in seen[0].to_list()  # the filter never reads that date's prior
+    _same(full.filter(pl.col("as_of") != NIGHT), old)
+
+
+def test_a_last_game_day_on_a_weekly_date_adds_nothing(models, store, tmp_path):
+    _played_through(store, "2015-06-12")
+    out = pl.read_parquet(_build(models, store, tmp_path / "out")[0]["path"])
+    days = [OPENING, dt.date(2015, 6, 12), dt.date(2015, 6, 13)]
+    assert out["as_of"].unique().sort().to_list() == days
+    assert out.select(pl.struct("player_id", "as_of").is_unique().all()).item()
 
 
 def _game_ids(raw: Path, season: int, keep) -> set[str]:
