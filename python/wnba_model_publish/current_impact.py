@@ -1,9 +1,9 @@
 """WNBA current impact (NM-0407, release ``wnba_current_impact``): the weekly current rating per player.
 
 ``wnba_current_impact`` at opening night, every 7 days after it and the day after the last game (for the newest
-season its last game day too), one row per player per as-of date, from the games before the date only. The WNBA sibling of hoopR-nba-stats-data ``prior_informed`` (BB-D39): the
-same filter, with the WNBA's own box prior models and filter SDs (sportsdataverse
-``sportsdataverse.wnba.wnba_current_impact``).
+season its last game day too), one row per player per as-of date, from the games before the date only. The
+WNBA sibling of hoopR-nba-stats-data ``prior_informed`` (BB-D39): the same filter, with the WNBA's own box
+prior models and filter SDs (sportsdataverse ``sportsdataverse.wnba.wnba_current_impact``).
 
 Inputs are read offline:
 
