@@ -352,7 +352,9 @@ WNBA seasons (`sportsdataverse.wnba.wnba_current_impact`) over the per-season bo
 `models/box_prior_v2.json`. Offline: it reads the committed raw store and `wnba_stats/possessions`, and
 refuses a stale player log or possessions file (a team-log game with no player lines or no possessions,
 other than the listed forfeit). Only the newest season may lack possessions (not started: skipped); an
-earlier gap raises. Ratings are weekly from opening night plus the day after the last game so far. In the
+earlier gap raises. Ratings are weekly from opening night plus the day after the last game so far, and for the newest season the
+last game day too (its own prior, so it moves no other date): the ratings before and after the last night, which
+Game on Paper's daily page compares. In the
 season in progress (the newest, its last game within 7 days of the run), up to two trailing game days
 without possessions are left out with a warning (possessions run a day behind); any other gap raises. A
 season whose last date lists under 100 players is not written, except in the first two weeks of the season in
