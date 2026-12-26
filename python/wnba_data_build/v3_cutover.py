@@ -968,6 +968,12 @@ def main(argv: Optional[list[str]] = None) -> int:
         help="allowlist ONE explained gate DIFF (repeatable); printed in the manifest",
     )
     ap.add_argument(
+        "--allow-diff-file",
+        default=None,
+        metavar="PATH",
+        help="read --allow-diff entries from a file: SEASON:FAMILY=reason, one a line, # for comments",
+    )
+    ap.add_argument(
         "--manifest", default=None, help="default: {repo}/logs/v3_cutover_manifest_{ts}.md"
     )
     ap.add_argument(
@@ -1050,6 +1056,9 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     seasons = list(range(args.start_season, args.end_season + 1))
     allow = set(args.allow_diff)
+    if args.allow_diff_file:
+        lines = Path(args.allow_diff_file).read_text(encoding="utf-8").splitlines()
+        allow |= {ln.split("=", 1)[0].strip() for ln in lines if ln.strip() and ln.strip()[0] != "#"}
 
     if args.retire_legacy_assets:
         # Retirement is gated on VERIFICATION, not on the section-9.3 gate: what

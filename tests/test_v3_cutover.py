@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+from pathlib import Path
 
 import polars as pl
 import pytest
@@ -946,3 +947,29 @@ def test_only_a_missing_release_reads_as_an_empty_tag(err):
         raise subprocess.CalledProcessError(1, "gh", stderr="release not found")
 
     assert vc.remote_assets("t", "o/r", runner=missing) == {}
+
+
+def test_allow_diff_file_lists_the_known_findings_only(tmp_path, monkeypatch):
+    """The file's entries reach the gate as SEASON:FAMILY, without their reasons or the comments."""
+    seen: dict[str, set[str]] = {}
+
+    def gate(seasons, staging, repo_root, raw_root, allow, **kwargs):
+        seen["allow"] = allow
+        raise SystemExit(3)
+
+    monkeypatch.setattr(vc, "check_gate", gate)
+    path = Path(__file__).resolve().parents[1] / "ops/v3_cutover_allowlist.txt"
+    with pytest.raises(SystemExit):
+        vc.main(["-s", "1997", "-e", "2026", "--staging", str(tmp_path), "--allow-diff-file", str(path)])
+    assert seen["allow"] == {
+        "1997:play_by_play",
+        "1998:build",
+        "1998:play_by_play",
+        "1999:play_by_play",
+        "2000:play_by_play",
+        "2006:build",
+        "2006:play_by_play",
+        "2018:build",
+        "2018:play_by_play",
+        "2026:play_by_play",
+    }

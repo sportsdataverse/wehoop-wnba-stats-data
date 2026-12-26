@@ -48,6 +48,10 @@ python -m wnba_data_build.matchups_cli --root <raw json>     # wnba_stats_matchu
 bash scripts/backfill_historical_seasons.sh          # raw-backed families, all seasons
 bash scripts/run_v3_backfill.sh -s 1997 -e 2026      # Program V v3 backfill (resumable)
 bash scripts/run_v3_cutover.sh -s 1997 -e 2026       # D26d cutover -- DRY RUN by default
+#   Rebuilding finished WNBA seasons: .github/workflows/wnba_v3_rebuild.yml (by hand, dry run by default). It uploads the play-by-play,
+#   possessions and lineups only when every season built, passed the gate (known findings: ops/v3_cutover_allowlist.txt) and equals
+#   ops/v3_rebuild_fingerprints.json, the reviewed test build. For a new rebuild: test-build with v3_backfill, compare with the published
+#   files, then record it with `python -m wnba_data_build.v3_fingerprint -s 1997 -e 2026 --staging DIR --write ops/v3_rebuild_fingerprints.json`.
 bash scripts/nightly_wnba_season_refresh.sh          # droplet cron: current-season v3 + leaguedash publish
 bash scripts/nightly_wnba_season_refresh.sh 2026 -n  # ...build + gate + plan, upload nothing
 python -m wnba_data_build.manifest check              # do the tags' manifests match their assets?
