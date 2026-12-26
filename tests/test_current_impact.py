@@ -95,6 +95,48 @@ def test_current_impact_build(models, store, tmp_path):
         assert Path(res["path"]).with_suffix(f".{ext}").exists()
 
 
+def _league_average(out, poss, side) -> dict[dt.date, float]:
+    """Per date: the ratings averaged over the possessions of the 365 days before it, counted here by hand."""
+    cols = [f"{side}_player_{i}" for i in range(1, 6)]
+    rate = {"off": "o_current_impact", "def": "d_current_impact"}[side]
+    got = {}
+    for (day,), rated in out.group_by("as_of"):
+        window = pl.col("game_date").is_between(day - dt.timedelta(days=365), day, closed="left")
+        on = poss.filter(window).unpivot(on=cols, value_name="player_id").group_by("player_id").len()
+        f = rated.join(on, on="player_id")
+        got[day] = (f[rate] * f["len"]).sum() / f["len"].sum()
+    return got
+
+
+def test_current_impact_zero_is_the_league_average_on_every_date(
+    models, store, tmp_path, monkeypatch
+):
+    """Opening night, the weekly date and the day after the last game."""
+    out = pl.read_parquet(_build(models, store, tmp_path / "a")[0]["path"])
+    seen = []
+
+    def uncentered(ratings, possessions):
+        seen.append(possessions)
+        return ratings
+
+    monkeypatch.setattr(C, "center_current_impact", uncentered)
+    raw = pl.read_parquet(_build(models, store, tmp_path / "b")[0]["path"])
+    (poss,) = seen
+    for side in ("off", "def"):
+        got = _league_average(out, poss, side)
+        assert len(got) == 3
+        np.testing.assert_allclose(list(got.values()), 0, atol=1e-9)
+        # the build without the centering is off zero, so the check can fail
+        assert max(abs(v) for v in _league_average(raw, poss, side).values()) > 0.01
+    # one shift per date and side: gaps between players stay
+    both = out.join(raw, on=["as_of", "player_id"], suffix="_raw", validate="1:1")
+    assert both.height == out.height == raw.height
+    for c in ("o_current_impact", "d_current_impact", "current_impact"):
+        shift = pl.col(c) - pl.col(f"{c}_raw")
+        spread = both.group_by("as_of").agg(d=shift.max() - shift.min())
+        assert spread["d"].max() < 1e-12
+
+
 def _game_ids(raw: Path, season: int, keep) -> set[str]:
     doc = json.loads(
         (raw / "leaguegamelog" / str(season) / "regular-season.json").read_text(encoding="utf-8")
