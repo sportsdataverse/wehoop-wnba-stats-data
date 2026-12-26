@@ -66,6 +66,8 @@ _CURRENT_RELEASE_NOTES = (
     "WNBA current impact (NM-0407): each player's expected offense / defense impact per 100 "
     "possessions at opening night and every 7 days after it, from the games before the date "
     "only (box prior v2 plus a Kalman-filtered deviation; sportsdataverse wnba_current_impact). "
+    "Zero is league average: on each date the ratings average zero over the possessions of the 365 "
+    "days before it. "
     "One parquet per season, one row per player per as-of date; Python-built by "
     "wehoop-wnba-stats-data/python/wnba_model_publish current-impact)."
 )

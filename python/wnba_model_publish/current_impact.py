@@ -29,6 +29,7 @@ import polars as pl
 from sportsdataverse._rds import write_rds
 from sportsdataverse.nba import nba_raw_store_season_frame
 from sportsdataverse.nba.nba_box_prior import BoxPriorModel, apply_box_prior, box_prior_features
+from sportsdataverse.nba.nba_current_impact import center_current_impact
 from sportsdataverse.nba.nba_player_positions import _position_to_num
 from sportsdataverse.nba.nba_reml_rapm import nba_reml_rapm
 from sportsdataverse.wnba.wnba_current_impact import (
@@ -341,6 +342,8 @@ def build_wnba_current_impact(
     that season's model) at each as-of date. A season's file holds its as-of dates (:func:`eval_dates`);
     ``season`` is that season and ``off_poss`` / ``def_poss`` count its possessions before the date (0 on
     opening night), and a player is listed while her last game is within :data:`ACTIVE_DAYS` of the date.
+    Zero is league average: each date's ratings are shifted by one amount per side
+    (``center_current_impact``), so gaps between players and ranks don't move.
 
     Args:
         seasons: Calendar seasons to write (2007 or later); each needs a box prior model.
@@ -416,9 +419,8 @@ def build_wnba_current_impact(
         )
 
     every = [d for s in want for d in dates[s]]
-    rating = wnba_current_impact(
-        pl.concat(poss_all, how="diagonal_relaxed"), pl.concat(priors), every
-    )
+    played = pl.concat(poss_all, how="diagonal_relaxed")
+    rating = center_current_impact(wnba_current_impact(played, pl.concat(priors), every), played)
     results = []
     for s in want:
         f = (
