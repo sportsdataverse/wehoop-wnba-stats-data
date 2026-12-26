@@ -221,3 +221,16 @@ def test_stint_seconds_that_no_clock_allows_fail(built):
         _check(built, **_with(built, STINTS, stints.with_columns(-pl.col("seconds"))))
     with pytest.raises(ValueError, match="more seconds in a period than its clock"):
         _check(built, **_with(built, STINTS, stints.with_columns(pl.col("seconds") + 5)))
+    # overtime is 5 minutes, however long the quarters are
+    late = pl.when(pl.col("stint_number") == 1).then(5).otherwise("period")
+    with pytest.raises(ValueError, match="more seconds in a period than its clock"):
+        _check(built, **_with(built, STINTS, stints.with_columns(late.alias("period"))))
+
+
+def test_a_period_nobody_played_is_dropped(built):
+    pbp = pl.read_parquet(FIXTURE / "blank_period_play_by_play.parquet")
+    schedule = pl.read_parquet(FIXTURE / "blank_period_schedule.parquet")
+    ghost = game_stints.unplayed_periods(pbp)
+    assert ghost.rows() == [("1020300120", 0)]
+    assert game_stints.untimed_games(pbp, schedule) == []
+    assert game_stints.unplayed_periods(built.pbp).is_empty()
