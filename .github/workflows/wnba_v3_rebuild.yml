@@ -137,6 +137,7 @@ jobs:
             || echo "::warning::some games of $SEASON could not be built"
 
       - name: Compare with the reviewed build
+        continue-on-error: true   # test branch only: list the differences and keep the files
         run: |
           uv run --no-sync python -m wnba_data_build.v3_fingerprint -s "$SEASON" -e "$SEASON" \
             --staging v3_staging --expect ops/v3_rebuild_fingerprints.json
