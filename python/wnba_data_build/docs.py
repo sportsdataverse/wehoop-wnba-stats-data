@@ -118,8 +118,8 @@ NIGHTLY_AUTOMATION = (
 _TEAM_PARTITIONED_SEASON_TYPE = (
     "**`season_type` is empty here.** `commonteamroster` is captured one file per "
     "team and stats.wnba.com gives it no season type. The column stays so the "
-    "published shape does not change. Files built before the fix repeat "
-    "`team_id` in it: ignore those values."
+    "published shape does not change. Copies downloaded before December 28, "
+    "2026 repeat `team_id` in it: ignore those values."
 )
 
 #: Dataset key -> what a consumer needs to know before trusting the frame.

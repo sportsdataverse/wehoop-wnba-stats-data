@@ -18,7 +18,7 @@ WNBA Stats Coaches from wehoop data repository — `commonteamroster` (season-le
 
 ## Caveats
 
-**`season_type` is empty here.** `commonteamroster` is captured one file per team and stats.wnba.com gives it no season type. The column stays so the published shape does not change. Files built before the fix repeat `team_id` in it: ignore those values.
+**`season_type` is empty here.** `commonteamroster` is captured one file per team and stats.wnba.com gives it no season type. The column stays so the published shape does not change. Copies downloaded before December 28, 2026 repeat `team_id` in it: ignore those values.
 
 ## Columns
 
@@ -34,7 +34,7 @@ WNBA Stats Coaches from wehoop data repository — `commonteamroster` (season-le
 | `coach_type` | String |  |
 | `sort_sequence` | String |  |
 | `sub_sort_sequence` | Int64 |  |
-| `season_type` | String | First underscore-separated field of the raw capture's filename, which for a season-type-partitioned endpoint IS the season type: "regular-season" or "playoffs" (lower-case and hyphenated, not "Regular Season"). Empty on rosters and coaches, which are captured per TEAM and have no season type; their older files repeat team_id here, see those pages. |
+| `season_type` | String | First underscore-separated field of the raw capture's filename, which for a season-type-partitioned endpoint IS the season type: "regular-season" or "playoffs" (lower-case and hyphenated, not "Regular Season"). Empty on rosters and coaches, which are captured per TEAM and have no season type; copies downloaded before December 28, 2026 repeat team_id here, see those pages. |
 
 ## Coverage
 
