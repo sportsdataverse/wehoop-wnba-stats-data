@@ -173,3 +173,43 @@ def test_a_rate_limit_whose_ids_hold_404_is_not_a_missing_release(monkeypatch):
     monkeypatch.setattr(mod.subprocess, "run", run)
     with pytest.raises((RuntimeError, subprocess.CalledProcessError)):
         mod._release_digests("t", "o/r", mod._gh_runner)
+
+
+@pytest.mark.parametrize(
+    "error, tries",
+    [
+        ("HTTP 500 (https://api.github.com/repos/o/r/releases/assets/977485192)", 3),
+        ("gh: API rate limit exceeded for user ID 1. (HTTP 403)", 1),
+    ],
+)
+def test_only_a_server_error_repeats_an_upload(monkeypatch, error, tries):
+    """--clobber deletes first: on 2026-12-31 one 500 left wnba_player_impact_2021.csv off the release."""
+    from wnba_data_build import publish
+
+    asked, slept = [], []
+
+    def run(cmd, **kwargs):
+        asked.append(cmd)
+        raise subprocess.CalledProcessError(1, cmd, "", error)
+
+    monkeypatch.setattr(publish.subprocess, "run", run)
+    monkeypatch.setattr(publish.time, "sleep", slept.append)
+    with pytest.raises(subprocess.CalledProcessError):
+        publish._gh_runner(["release", "upload", "t", "f.csv", "--repo", "o/r", "--clobber"])
+    assert len(asked) == tries and slept == list(publish._UPLOAD_RETRY_WAITS)[: tries - 1]
+
+
+def test_an_upload_that_lands_on_the_second_try_counts(monkeypatch):
+    from wnba_data_build import publish
+
+    answers = iter(["HTTP 502", None])
+
+    def run(cmd, **kwargs):
+        error = next(answers)
+        if error:
+            raise subprocess.CalledProcessError(1, cmd, "", error)
+        return subprocess.CompletedProcess(cmd, 0, "ok", "")
+
+    monkeypatch.setattr(publish.subprocess, "run", run)
+    monkeypatch.setattr(publish.time, "sleep", lambda s: None)
+    assert publish._gh_runner(["release", "upload", "t", "f.csv"]) == "ok"
