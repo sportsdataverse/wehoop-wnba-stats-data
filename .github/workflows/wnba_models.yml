@@ -10,12 +10,13 @@ name: WNBA Model Datasets
 # dispatch publishes nothing. Stage 09 (`wnba_current_impact`) is not
 # dispatched from here: daily_wnba_current_impact.yml runs it in season.
 #
-# Known limitation: stats.wnba.com HANGS on datacenter IPs, so any call
-# the raw store cannot answer can stall a run from a GitHub runner (the
-# store now carries the {season_type}_p.json player logs, captured
-# by wehoop-wnba-stats-raw stage 10). timeout-minutes caps the burn; for a
-# multi-season backfill prefer scripts/leaguedash_backfill.sh-style
-# local runs from a residential IP.
+# Offline: the job checks out the captures it reads from wehoop-wnba-stats-raw and builds
+# with SDV_PY_NBA_RAW_JSON_READONLY=1, so a capture the store lacks fails the run instead of
+# calling stats.wnba.com, which hangs on datacenter IPs.
+#
+# `team_strength_seasons` also rebuilds wnba_stats_team_strength for those seasons, from the
+# committed possessions and schedules, publishes it and commits the parquet. Nightly it is
+# rebuilt for the season in progress only (scripts/nightly_wnba_season_refresh.sh).
 #
 # Credential scoping: the cross-repo publish PAT (SDV_GH_TOKEN) is NOT
 # exported job-wide; it is set only on the build+publish step.
@@ -32,6 +33,10 @@ on:
         required: false
         type: boolean
         default: true
+      team_strength_seasons:
+        description: 'Also rebuild team strength for these seasons, space separated (e.g. 2019). Default: none.'
+        required: false
+        type: string
 
 # Shared with war_halving.yml: two publishers of one release would overwrite each other's card.
 concurrency:
@@ -39,11 +44,11 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: read
+  contents: write   # the team strength parquet is committed
 
 env:
   PUBLISH_REPO: sportsdataverse/sportsdataverse-data
-  WNBA_RAW_STORE: https://raw.githubusercontent.com/sportsdataverse/wehoop-wnba-stats-raw/main/wnba_stats/json
+  WNBA_RAW_STORE: wehoop-wnba-stats-raw/wnba_stats/json
 
 jobs:
   models:
@@ -52,6 +57,26 @@ jobs:
     steps:
       - name: Checkout wnba-stats-data
         uses: actions/checkout@v6
+
+      # Only the endpoints the build reads (about 1.7 GB).
+      - name: Checkout the raw captures
+        uses: actions/checkout@v6
+        with:
+          repository: sportsdataverse/wehoop-wnba-stats-raw
+          path: wehoop-wnba-stats-raw
+          filter: blob:none
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /wnba_stats/json/boxscoretraditionalv3
+            /wnba_stats/json/coachingstafflog
+            /wnba_stats/json/commonteamroster
+            /wnba_stats/json/gamerotation
+            /wnba_stats/json/leaguedashplayerbiostats
+            /wnba_stats/json/leaguegamelog
+            /wnba_stats/json/playbyplayv3
+            /wnba_stats/json/playergamelogs
+            /wnba_stats/json/playerindex
 
       - name: Set up uv
         uses: astral-sh/setup-uv@v8.1.0
@@ -81,11 +106,30 @@ jobs:
       - name: Build + publish wnba_player_impact ${{ env.SEASONS }}
         env:
           GH_TOKEN: ${{ secrets.SDV_GH_TOKEN }}
+          SDV_PY_NBA_RAW_JSON_READONLY: '1'
         run: |
           uv run --no-sync python -m wnba_model_08_impact \
             --seasons "$SEASONS" \
             --out out/wnba_player_impact \
-            --raw-store-dir "$WNBA_RAW_STORE" \
+            --raw-store-dir "$GITHUB_WORKSPACE/$WNBA_RAW_STORE" \
             --tag wnba_player_impact \
             --repo "$PUBLISH_REPO" \
             ${{ inputs.dry_run && '--dry-run' || '' }}
+
+      - name: Build + publish team strength
+        if: ${{ inputs.team_strength_seasons != '' }}
+        env:
+          GH_TOKEN: ${{ secrets.SDV_GH_TOKEN }}
+          TEAM_STRENGTH_SEASONS: ${{ inputs.team_strength_seasons }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          read -ra seasons <<< "$TEAM_STRENGTH_SEASONS"
+          if [ "$DRY_RUN" = "false" ]; then mode=--publish; else mode=--dry-run; fi
+          uv run --no-sync python -m wnba_data_build --datasets team_strength --seasons "${seasons[@]}" \
+            --out out/team_strength "$mode"
+          [ "$mode" = --publish ] || exit 0
+          cp out/team_strength/wnba_stats_team_strength/team_strength_*.parquet wnba_stats/team_strength/parquet/
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          source scripts/_commit.sh
+          sdv_commit_push "WNBA team strength rebuilt ($TEAM_STRENGTH_SEASONS)" wnba_stats/team_strength/parquet
