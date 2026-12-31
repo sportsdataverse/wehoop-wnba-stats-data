@@ -10,7 +10,8 @@
 # Trailing window: the build covers the last WNBA_IMPACT_WINDOW seasons (default
 # 6, e.g. 2021:2026) because adj-RAPM takes the previous season's SPM as its
 # prior and DARKO needs a >= 2-season panel -- a one-season build ships an empty
-# prior and all-null darko_* columns. Only the CURRENT season is published and
+# prior and all-null darko_* columns. BOBAN (DARKO's columns) also reads every
+# season before the window, from the published files. Only the CURRENT season is published and
 # committed; the trailing seasons are warm-up inputs. Republishing them would
 # move numbers already on the release (the raw store has been re-scraped since
 # the July backfill). They cost no stats.wnba.com calls: every trailing season

@@ -232,6 +232,12 @@ def build_parser() -> argparse.ArgumentParser:
         "(default -2.0, the basketball-reference VORP convention).",
     )
     imp.add_argument(
+        "--no-history",
+        action="store_true",
+        help="Do not read the published seasons before the first one built. BOBAN then knows only the "
+        "seasons in this build, so don't publish it.",
+    )
+    imp.add_argument(
         "--no-proxy",
         action="store_true",
         help="Fetch stats.wnba.com DIRECTLY instead of through the ProxyBonanza pool. "
@@ -469,8 +475,13 @@ def _resolve_proxy_provider(no_proxy: bool, raw_store_dir: str | None = None):
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     if args.cmd == "impact":
-        from .builders import build_wnba_player_impact
+        from .builders import FIRST_SEASON, build_wnba_player_impact
+        from .gates import load_frames_from_release
 
+        history = None
+        if min(args.seasons) > FIRST_SEASON and not args.no_history:
+            history = load_frames_from_release(range(FIRST_SEASON, min(args.seasons)))
+            print(f"impact: BOBAN's panel starts with {len(history)} published seasons, {min(history)}-{max(history)}")
         built = build_wnba_player_impact(
             args.seasons,
             args.out,
@@ -481,6 +492,7 @@ def main(argv=None) -> int:
             season_types=args.season_types,
             replacement_level=args.replacement_level,
             raw_store_dir=args.raw_store_dir,
+            history=history,
         )
         total_rows = sum(b["rows"] for b in built)
         if built:
