@@ -38,7 +38,7 @@ on:
         required: false
         type: string
 
-# Shared with war_halving.yml: two publishers of one release would overwrite each other's card.
+# Shared with boban_repair.yml: two publishers of one release would overwrite each other's card.
 concurrency:
   group: wnba-player-impact-publish
   cancel-in-progress: false
