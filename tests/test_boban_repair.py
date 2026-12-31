@@ -7,9 +7,9 @@ from pathlib import Path
 
 import polars as pl
 import pytest
+from sportsdataverse.nba.nba_rapm import RAPM_PENALTY
 from wnba_model_publish import boban_repair as br
 from wnba_model_publish import builders as B
-from sportsdataverse.nba.nba_rapm import RAPM_PENALTY
 
 FIXTURES = Path(__file__).parent / "fixtures" / "boban_repair"
 SEASONS = [1997, 1998, 1999]
