@@ -46,6 +46,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import sys
 from pathlib import Path
 
 from wnba_data_build.publish import plan_uploads, upload_artifacts
@@ -536,6 +537,9 @@ def main(argv=None) -> int:
             f"files={len(res['files']) + len(card_res['files'])}"
             f"{failed_part} -> {args.repo}:{args.tag}{suffix}"
         )
+        if failed:  # a --clobber that failed half way leaves an asset missing: never a green run
+            print(f"publish: failed: {failed}", file=sys.stderr)
+            return 1
     elif args.cmd == "gates":
         import json as _json
 

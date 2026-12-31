@@ -68,3 +68,22 @@ def test_cli_defaults():
     assert args.tag == "wnba_player_impact"
     assert args.seasons[0] == 1997 and args.seasons[-1] == 2026
     assert args.season_types == ["Regular Season", "Playoffs"]
+
+
+def test_impact_exits_1_when_an_asset_did_not_upload(monkeypatch, tmp_path, capsys):
+    """The 2026-12-31 run left wnba_player_impact_2021.csv off the release and still ended green."""
+    from wnba_model_publish import builders, cli
+
+    monkeypatch.setattr(builders, "build_wnba_player_impact", lambda *a, **k: [{"season": 2021, "rows": 1}])
+    for name in ("merge_spm_coefficients", "merge_model_card"):
+        monkeypatch.setattr(builders, name, lambda *a, **k: None)
+    for name in ("published_spm_coefficients", "published_model_card"):
+        monkeypatch.setattr(builders, name, lambda *a, **k: {})
+    monkeypatch.setattr(cli, "check_publish_floors", lambda *a, **k: None)
+    failed = ["wnba_player_impact_2021.csv"]
+    monkeypatch.setattr(cli, "upload_artifacts", lambda *a, **k: {"uploaded": 0, "failed": failed, "files": failed})
+    argv = ["impact", "--seasons", "2021", "--out", str(tmp_path), "--no-proxy"]
+    assert cli.main(argv) == 1
+    assert "wnba_player_impact_2021.csv" in capsys.readouterr().err
+    failed = []
+    assert cli.main(argv) == 0
