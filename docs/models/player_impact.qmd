@@ -69,6 +69,12 @@ apply a season of aging twice. Files published before January 5, 2027 held a
 Kalman filter of plain RAPM that returned the season's own RAPM; what the
 evaluation below says about the projection was written about those files.
 
+Each rating has a rank and a percentile among the players of its season and
+season type with enough possessions (`<metric>_n`). SPM and BPM use the sample
+at which that rating is half signal
+(`python/wnba_model_publish/impact_ranks.py`: 1,000 possessions for SPM, 1,100
+for BPM); files published before January 5, 2027 asked 1,600 of both.
+
 The substrate is the committed `wehoop-wnba-stats-raw` store (per-game
 playbyplay / rotation / boxscore payloads plus season-level captures), read
 offline through the raw-store backend — `readonly` means OFFLINE: a store
