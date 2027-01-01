@@ -128,20 +128,17 @@ def _stub(monkeypatch, poss: int) -> None:
         B, "nba_player_ages", lambda s, **kw: pl.DataFrame({"player_id": _ids(), "age": [25.0] * n})
     )
 
-    def _darko(panel, ages, **kw):
-        last = int(panel["season"].max())
-        return pl.DataFrame(
-            {
-                "player_id": _ids(),
-                "last_season": pl.Series([last] * n, dtype=pl.Int64),
-                "forecast_season": pl.Series([last + 1] * n, dtype=pl.Int64),
-                "filtered_skill": [1.0] * n,
-                "projected_rating": [1.2] * n,
-                "projected_sd": [0.3] * n,
-            }
-        )
+    rated = []
 
-    monkeypatch.setattr(B, "nba_darko", _darko)
+    def _rate(poss_, box_prior, ages, season, belief):
+        rated.append({"poss": poss_, "box_prior": box_prior, "ages": ages, "season": season, "belief": belief})
+        columns = pl.DataFrame({"player_id": _ids(), **{c: [1.0] * n for c in B.BOBAN_COLS}})
+        # A belief that names every season it has seen.
+        now = pl.DataFrame({"season": [season]})
+        return columns, now if belief is None else pl.concat([belief, now])
+
+    monkeypatch.setattr(B, "rate", _rate)
+    return rated
 
 
 def test_impact_carries_rank_context_for_every_ranked_metric(monkeypatch, tmp_path):
@@ -259,3 +256,47 @@ def test_league_averages_ride_the_season_scoped_impact_upload(monkeypatch, tmp_p
         f"wnba_player_impact_league_averages_2025.{e}" for e in ("parquet", "csv", "rds")
     } <= names
     assert not any("2024" in n for n in names)
+
+
+def test_boban_carries_one_belief_through_the_seasons(monkeypatch, tmp_path):
+    """One step per season, not per season_type: a playoff step would age everybody twice."""
+    rated = _stub(monkeypatch, poss=100)
+    results = B.build_wnba_player_impact([2023, 2024, 2025], tmp_path, box_prior_models={})
+    frames = [pl.read_parquet(r["path"]) for r in results]
+    assert [f["boban_projected_rating"].null_count() for f in frames] == [frames[0].height, 0, 0]
+    assert [r["season"] for r in rated] == [2023, 2024, 2025]
+    assert rated[0]["belief"] is None
+    assert rated[2]["belief"]["season"].to_list() == [2023, 2024]
+    assert sorted(rated[1]["ages"]["season"].unique().to_list()) == [2023, 2024]
+
+
+def test_a_season_seeded_from_published_files_equals_the_full_build(monkeypatch, tmp_path):
+    """The nightly builds a few seasons: the earlier ones' files must stand in for building them."""
+    rated = _stub(monkeypatch, poss=100)
+    chain = B.build_wnba_player_impact([2023, 2024, 2025], tmp_path / "chain", box_prior_models={})
+    past = {r["season"]: pl.read_parquet(r["path"]) for r in chain[:2]}
+    want = list(rated)
+    rated.clear()
+    asked = []
+
+    def past_possessions(season):
+        asked.append(season)
+        return want[season - 2023]["poss"]
+
+    kw = dict(box_prior_models={}, history=past)
+    with pytest.raises(ValueError, match="history needs past_possessions"):
+        B.build_wnba_player_impact([2025], tmp_path / "none", **kw)
+    with pytest.raises(ValueError, match="history ends in 2024, the build starts in 2026"):
+        B.build_wnba_player_impact([2026], tmp_path / "gap", past_possessions=past_possessions, **kw)
+    seeded = B.build_wnba_player_impact(
+        [2025], tmp_path / "seeded", past_possessions=past_possessions, **kw
+    )
+    assert [r["season"] for r in seeded] == [2025]
+    assert asked == [2023, 2024]
+    assert [r["season"] for r in rated] == [2023, 2024, 2025]
+    for got, full in zip(rated, want):
+        assert got["poss"].equals(full["poss"]) and got["ages"].equals(full["ages"])
+    assert rated[2]["belief"].equals(want[2]["belief"])
+    new = pl.read_parquet(seeded[0]["path"])
+    boban = [c for c in new.columns if c.startswith("boban_")]
+    assert new.select("player_id", *boban).equals(pl.read_parquet(chain[2]["path"]).select("player_id", *boban))

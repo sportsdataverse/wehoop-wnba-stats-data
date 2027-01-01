@@ -1,17 +1,16 @@
 """One-time repair: BOBAN in the published ``wnba_player_impact`` files (ACC-2026-0426).
 
-BOBAN filters each player's seasons of plain RAPM, with the possessions behind each season as its weight.
-Until 2027-01-05 the filter read RAPM as skill plus noise that shrinks with playing time. RAPM is a ridge
-rating, already pulled toward zero for players with few possessions, so the fit gave earlier seasons no
-weight and BOBAN came back as the season's own RAPM: 99.6% of 4,833 player-seasons within 0.01.
-``rating_penalty`` (:data:`~wnba_model_publish.builders.BOBAN_PENALTY`) tells it what penalty RAPM was fitted at.
+Until 2027-01-05 BOBAN filtered each player's seasons of plain RAPM, reading RAPM as skill plus noise that
+shrinks with playing time. RAPM is a ridge rating, already pulled toward zero for players with few possessions,
+so the fit gave earlier seasons no weight and BOBAN came back as the season's own RAPM: 99.6% of 4,833
+player-seasons within 0.01. It is now the joint filter of :mod:`~wnba_model_publish.boban_joint`.
 
 Refitting the seasons would move every other column too, so this changes the three BOBAN columns, their sample
 sizes, ranks and percentiles, their rows in the league-averages file and the card, and nothing else. A season's
-BOBAN uses the published seasons up to it and no later one, as the build does.
+BOBAN uses the released possessions and published box priors up to it and no later ones, as the build does.
 
 Each season is checked before anything is written: the published BOBAN has to be what the old filter gives from
-the same published ratings and ages. A file that already holds the repaired numbers is left alone and anything
+the same published ratings and ages. A file that already holds the new numbers is left alone and anything
 else stops the run, so a repair that was cut off is finished by running it again, with a new ``--out``. The publish
 floors then run on every season, and the card records them: one of them reads BOBAN.
 
@@ -28,33 +27,22 @@ from pathlib import Path
 from typing import Callable
 
 import polars as pl
-from sportsdataverse.nba import nba_player_ages
+from sportsdataverse.nba import nba_darko, nba_player_ages
 from sportsdataverse.nba.nba_player_impact import (
     nba_player_impact_context,
     nba_player_impact_league_averages,
 )
 from wnba_data_build.publish import _gh_runner, _release_digests, _sha256, upload_artifacts
 
-from .boban_filter import nba_darko
-from .builders import (
-    _BOBAN_COLS,
-    BOBAN_PENALTY,
-    CARD_NAME,
-    DARKO_NOTE,
-    FIRST_SEASON,
-    _season_str,
-    _store_only,
-    boban_columns,
-    boban_panel_row,
-)
+from .boban_joint import BOBAN_COLS, BOBAN_NOTE, LEAGUE_ID, Possessions, rate, released_possessions
+from .builders import CARD_NAME, FIRST_SEASON, _season_str, _store_only, boban_panel_row
 from .gates import check_publish_floors
 from .war_halving import _write
 
 TAG = "wnba_player_impact"
-LEAGUE_ID = "10"
 RAW_STORE = "https://raw.githubusercontent.com/sportsdataverse/wehoop-wnba-stats-raw/main/wnba_stats/json"
-#: How far a published value may sit from the one computed again: the fits stop at slightly different points
-#: from one version of the optimizer's libraries to the next.
+#: How far a published value may sit from the one computed again: the old filter's fit stops at slightly different
+#: points from one version of the optimizer's libraries to the next, and the season under way gains games.
 TOLERANCE = 0.1
 #: ``ages_of(season)`` -> ``player_id, age`` of a season, by calendar year.
 Ages = Callable[[int], pl.DataFrame]
@@ -66,16 +54,18 @@ def store_ages(raw_store_dir: str) -> Ages:
     return lambda season: nba_player_ages(_season_str(season), league_id=LEAGUE_ID, fetch=read)
 
 
-def boban(panel: pl.DataFrame, ages: pl.DataFrame, season: int, penalty: float | None) -> pl.DataFrame:
-    """One season's BOBAN columns from the seasons in ``panel``; ``penalty=None`` is the old filter."""
-    return boban_columns(nba_darko(panel, ages, rating_penalty=penalty), season)
+def old_boban(panel: pl.DataFrame, ages: pl.DataFrame, season: int) -> pl.DataFrame:
+    """One season's BOBAN as published before 2027-01-05, from the seasons in ``panel``."""
+    return nba_darko(panel, ages).filter(pl.col("last_season") == season).select(
+        "player_id", *[pl.col(c.removeprefix("boban_")).alias(c) for c in BOBAN_COLS]
+    )
 
 
 def gap(impact: pl.DataFrame, columns: pl.DataFrame) -> float:
     """The largest distance between a file's BOBAN and ``columns``; infinite when a value is on one side only."""
-    both = impact.select("player_id", *_BOBAN_COLS).join(columns, on="player_id", how="left", suffix="_right")
+    both = impact.select("player_id", *BOBAN_COLS).join(columns, on="player_id", how="left", suffix="_right")
     worst = 0.0
-    for c in _BOBAN_COLS:
+    for c in BOBAN_COLS:
         if (both[c].is_null() != both[f"{c}_right"].is_null()).any():
             return float("inf")
         worst = max(worst, both.select((pl.col(c) - pl.col(f"{c}_right")).abs().max()).item() or 0.0)
@@ -99,7 +89,7 @@ def same(a: pl.DataFrame, b: pl.DataFrame) -> bool:
 def replaced(impact: pl.DataFrame, columns: pl.DataFrame) -> pl.DataFrame:
     """``impact`` with the BOBAN columns of ``columns`` and their context, every other column as it was."""
     order = impact.columns
-    joined = impact.drop(_BOBAN_COLS).join(columns, on="player_id", how="left", maintain_order="left")
+    joined = impact.drop(BOBAN_COLS).join(columns, on="player_id", how="left", maintain_order="left")
     fixed = nba_player_impact_context(joined.select(order), league_id=LEAGUE_ID).select(order)
     others = [c for c in order if not c.startswith("boban_")]
     if not fixed.select(others).equals(impact.select(others)):
@@ -107,10 +97,11 @@ def replaced(impact: pl.DataFrame, columns: pl.DataFrame) -> pl.DataFrame:
     return fixed
 
 
-def repair(seasons: list[int], published: Path, out: Path, ages_of: Ages) -> list[int]:
+def repair(seasons: list[int], published: Path, out: Path, ages_of: Ages, possessions_of: Possessions) -> list[int]:
     """Write the season and league-averages files that need the repair; the seasons with a repaired file."""
     card = json.loads((published / CARD_NAME).read_text(encoding="utf-8"))
     rows = {int(row["season"]): row for row in card["seasons"]}
+    belief = None
     panels: list[pl.DataFrame] = []
     ages: list[pl.DataFrame] = []
     done = []
@@ -120,15 +111,16 @@ def repair(seasons: list[int], published: Path, out: Path, ages_of: Ages) -> lis
         tag = pl.lit(season, dtype=pl.Int64).alias("season")
         panels.append(boban_panel_row(impact).with_columns(tag))
         ages.append(ages_of(season).with_columns(tag))
+        panel_ages = pl.concat(ages)
+        box_prior = impact.filter(pl.col("season_type") == "Regular Season")
+        new, belief = rate(possessions_of(season), box_prior, panel_ages, season, belief)
         if season == FIRST_SEASON or season not in seasons:
             continue
-        panel, panel_ages = pl.concat(panels), pl.concat(ages)
-        new = boban(panel, panel_ages, season, BOBAN_PENALTY)
         right = gap(impact, new) <= TOLERANCE
         if not right:
-            was = gap(impact, boban(panel, panel_ages, season, None))
+            was = gap(impact, old_boban(pl.concat(panels), panel_ages, season))
             if was > TOLERANCE:
-                raise ValueError(f"{season}: BOBAN is neither the old filter's nor the repaired one ({was:.3f})")
+                raise ValueError(f"{season}: BOBAN is neither the old filter's nor the new one ({was:.3f})")
             # An interrupted repair leaves a right file beside the old card. Any other mismatch is not ours.
             sha = rows[season].get("alignment", {}).get("sha256", {}).get(path.name)
             if sha and f"sha256:{sha}" != _sha256(path):
@@ -160,7 +152,7 @@ def finished_card(tree: Path, seasons: list[int]) -> None:
     card = json.loads(path.read_text(encoding="utf-8"))
     gates = card["publish_gates"]
     gates["full_history_gates_as_of"] = before["publish_gates"].get("full_history_gates_as_of")
-    card["models"]["darko"] = DARKO_NOTE
+    card["models"]["darko"] = BOBAN_NOTE
     for row in card["seasons"]:
         hashes, name = row.get("alignment", {}).get("sha256", {}), f"{TAG}_{row['season']}.parquet"
         if name in hashes:
@@ -204,7 +196,7 @@ def main(argv: list[str] | None = None) -> int:
     fetch(args.repo, names, published)
     out = args.out / "files"
     out.mkdir(parents=True, exist_ok=True)
-    done = repair(seasons, published, out, store_ages(args.raw_store_dir))
+    done = repair(seasons, published, out, store_ages(args.raw_store_dir), released_possessions(args.repo))
     # What the release holds afterwards, for the repository's copy: also the seasons that were already right.
     tree = args.out / "tree"
     tree.mkdir()

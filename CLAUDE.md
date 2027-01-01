@@ -309,7 +309,7 @@ README season range.
 ## Model publish — `python/wnba_model_publish`
 
 Builds + uploads the per-season **`wnba_player_impact`** tables (RAPM /
-adj-RAPM / SPM / BPM / DARKO / WAR; one row per player-season-season_type,
+adj-RAPM / SPM / BPM / BOBAN / WAR; one row per player-season-season_type,
 Regular Season + Playoffs) from WNBA possessions compiled off the committed
 `wehoop-wnba-stats-raw` store, via the league-agnostic `sportsdataverse.nba`
 model zoo. Runs from the repo root (the root uv project installs
@@ -327,7 +327,7 @@ uv run python -m wnba_model_publish upload \
 
 # The SCHEDULED path (droplet cron `30 10 * 5-10 *` ET, after the 09:00 stats-raw
 # refresh): builds a trailing window (WNBA_IMPACT_WINDOW, default 6 -> 2021:2026)
-# so adj-RAPM gets its prior and DARKO its panel, but publishes + commits the
+# so adj-RAPM gets its prior (BOBAN reads every earlier season from the release), but publishes + commits the
 # CURRENT season only (parquet + card into wnba_stats/player_impact/). Local raw
 # store, PROXY_* lifted from ~/.Renviron.
 bash scripts/nightly_wnba_impact.sh            # defaults to the current season
@@ -413,7 +413,7 @@ scales it by games played; a null or non-finite float raises. Each build writes 
 *default*; `--dry-run` is the opt-out that plans the uploads without touching
 the release. Always run `--dry-run` first and inspect the plan, then rerun
 the identical command without it. Seasons build earliest-to-latest so
-multi-season priors (adj-RAPM / DARKO) flow forward — for a single-season
+multi-season priors (adj-RAPM / BOBAN) flow forward — for a single-season
 refresh pass a few trailing seasons (e.g. `2021:2026`).
 
 `wnba_player_impact`'s scheduled runs live on the DROPLET, not in CI: `scripts/nightly_wnba_impact.sh`
@@ -429,7 +429,7 @@ possessions and `models/box_prior_v2.json` only), so it is scheduled in CI (`dai
 
 | Model | Artifact | Release tag | Training data | Fitting script | Cadence |
 |---|---|---|---|---|---|
-| `wnba_player_impact` (RAPM/adj-RAPM/SPM/BPM/DARKO/WAR) | `wnba_player_impact_{season}.parquet` + `*_card.json` | `wnba_player_impact` on `sportsdataverse-data` | 1997–2026 possessions + box logs (stats.wnba.com via the raw store) | `python/wnba_model_publish/builders.py` (`build_wnba_player_impact`) | nightly (droplet cron, current season); `wnba_models.yml` dispatch for backfills |
+| `wnba_player_impact` (RAPM/adj-RAPM/SPM/BPM/BOBAN/WAR) | `wnba_player_impact_{season}.parquet` + `*_card.json` | `wnba_player_impact` on `sportsdataverse-data` | 1997–2026 possessions + box logs (stats.wnba.com via the raw store) | `python/wnba_model_publish/builders.py` (`build_wnba_player_impact`) | nightly (droplet cron, current season); `wnba_models.yml` dispatch for backfills |
 | `wnba_current_impact` (box prior v2 + BB-D39 Kalman deviation, WNBA-fitted SDs; NM-0407) | `wnba_current_impact_{season}.parquet` (+ `.rds`, `.csv`) | `wnba_current_impact` on `sportsdataverse-data` | this repo's possessions + the raw store's leaguegamelog, playerindex, leaguedashplayerbiostats; box prior models `models/box_prior_v2.json` (sdv-py `tools/fit_box_prior_v2.py`) | `python/wnba_model_publish/current_impact.py` | daily in season, `daily_wnba_current_impact.yml` |
 | `wnba_shot_value` (zone expected points; sdv-py `wnba_shot_value`) | `wnba_shot_value_{players,teams}_{season}` (parquet, `.rds`, `.csv`), 1997-2026 | `wnba_shot_value` on `sportsdataverse-data` | this repo's `wnba_stats/shots`, regular season | `python/wnba_model_publish/shot_value.py` | by hand |
 | `wnba_playtype_impact` (matchup dRAPM; sdv-py `wnba_matchup_drapm`) | `wnba_playtype_impact_matchup_drapm_{season}` (parquet, `.rds`, `.csv`), 2023-2026 | `wnba_playtype_impact` on `sportsdataverse-data` | this repo's `wnba_stats/matchups` regular-season totals | `python/wnba_model_publish/playtype_impact.py` | by hand |

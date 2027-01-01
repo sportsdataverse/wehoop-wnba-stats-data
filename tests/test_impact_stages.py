@@ -118,7 +118,7 @@ def stubbed(monkeypatch):
         ),
     )
     monkeypatch.setattr(
-        B,
+        S,
         "nba_darko",
         lambda panel, ages, **kw: pl.DataFrame(
             {

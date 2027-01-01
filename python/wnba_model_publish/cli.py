@@ -475,13 +475,14 @@ def _resolve_proxy_provider(no_proxy: bool, raw_store_dir: str | None = None):
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     if args.cmd == "impact":
+        from .boban_joint import released_possessions
         from .builders import FIRST_SEASON, build_wnba_player_impact
         from .gates import load_frames_from_release
 
         history = None
         if min(args.seasons) > FIRST_SEASON and not args.no_history:
             history = load_frames_from_release(range(FIRST_SEASON, min(args.seasons)))
-            print(f"impact: BOBAN's panel starts with {len(history)} published seasons, {min(history)}-{max(history)}")
+            print(f"impact: BOBAN starts from {len(history)} published seasons, {min(history)}-{max(history)}")
         built = build_wnba_player_impact(
             args.seasons,
             args.out,
@@ -493,6 +494,7 @@ def main(argv=None) -> int:
             replacement_level=args.replacement_level,
             raw_store_dir=args.raw_store_dir,
             history=history,
+            past_possessions=released_possessions(_REPO_DEFAULT),
         )
         total_rows = sum(b["rows"] for b in built)
         if built:
