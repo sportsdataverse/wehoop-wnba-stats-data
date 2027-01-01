@@ -20,6 +20,17 @@ def impact(request):
     return pl.read_parquet(FIXTURES / f"impact_{request.param}.parquet")
 
 
+def test_the_minimums_are_the_approved_ones():
+    """Written out again on purpose: the other tests read them from ``MIN_N``."""
+    assert ir.MIN_N == {
+        "ospm": 490,
+        "dspm": 700,
+        "spm": 1000,
+        "dbpm": 430,
+        "bpm": 1100,
+    }
+
+
 def test_a_rating_is_ranked_exactly_from_its_own_minimum(impact):
     got = ir.impact_context(impact).filter(pl.col("season_type") == "Regular Season")
     for m, least in ir.MIN_N.items():
