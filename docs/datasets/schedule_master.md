@@ -35,4 +35,4 @@ Stage-99 schedule-master artifact (spec D34/D36): every game the schedule knows 
 
 ## Coverage
 
-_7,021 games across 30 seasons (committed)._
+_7,022 games across 30 seasons (committed)._

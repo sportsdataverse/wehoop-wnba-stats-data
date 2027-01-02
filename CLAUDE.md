@@ -153,6 +153,15 @@ same sitting. Every new season trips the same check once: the nightly still uplo
 into the tree, but ends rc=1 until the manifest is rebuilt.
 Tag `wnba_stats_team_strength`.
 
+**The league office's files are stages 21-22** (`referee_assignments`, `injury_report`; tags
+`wnba_stats_{referee_assignments,injury_report}`, floors 2018 and 2026). Each reads one raw file per date
+from wehoop-wnba-stats-raw (`official_nba_referee_assignments/{Y}/`, `injury_report/{Y}/`) and joins it to
+the schedule master plus the run's own `schedules` frame, because the master is refreshed after the build.
+They are the twins of hoopR-nba-stats-data's stages 34 and 19: same columns and id matching, so change one
+side only together with the other. `injury_report` takes player ids from the run's `player_boxscores` and
+`rosters`. Both build in the daily run. A listed file that cannot be read raises, and a new season trips the
+manifest check once (see stage 20).
+
 **Inside the Game is stages 18-19** (`shot_quality`, `gravity`): stats.wnba.com
 `shotqualityleaders` / `gravityleaders` (LeagueID 10), flat `{params, <rows>: [...]}`
 payloads read from `{endpoint}/{year}/{regular-season,playoffs}.json` and built by
@@ -276,8 +285,8 @@ README season range.
   A new dataset lands its committed parquet in the same change;
   `/mnt/sdv_repos/bin/stats_release_audit.py` flags a released parquet with no
   committed copy (NO-COMMIT).
-- 20 release tags on `sportsdataverse/sportsdataverse-data` (created by
-  `ops/init/0000_create_wehoop_releases_init.R`): `wnba_stats_{schedules,pbp,player_game_logs,rosters,player_season_stats,lineups,team_season_stats,standings,draft,shots,game_rosters,officials,coaches,team_boxscores,player_boxscores,possessions,game_lineups,rolling_windows,metric_curves,shot_quality,gravity,matchups}`.
+- 25 release tags on `sportsdataverse/sportsdataverse-data` (created by
+  `ops/init/0000_create_wehoop_releases_init.R`): `wnba_stats_{schedules,pbp,player_game_logs,rosters,player_season_stats,lineups,team_season_stats,standings,draft,shots,game_rosters,officials,coaches,team_boxscores,player_boxscores,possessions,game_lineups,rolling_windows,metric_curves,shot_quality,gravity,matchups,referee_assignments,injury_report}`.
   `possessions` and `game_lineups` are the Program V (D26d) cutover targets. **`run_v3_cutover.sh -x`
   uploads but never creates a tag** — `gh release upload` fails on a missing
   release, so run the init script first whenever the cutover gains a new target.
@@ -462,25 +471,27 @@ Upstream SDK: <https://github.com/sportsdataverse/wehoop> · ESPN sister: `wehoo
 | Script | Dataset | Release tag | Last published |
 |---|---|---|---|
 | [`python/wnba_stats_01_standings_creation.py`](python/wnba_stats_01_standings_creation.py) | [`standings`](docs/datasets/standings.md) | [`wnba_stats_standings`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/wnba_stats_standings) | 2026-10-11 |
-| [`python/wnba_stats_02_player_season_stats_creation.py`](python/wnba_stats_02_player_season_stats_creation.py) | [`player_season_stats`](docs/datasets/player_season_stats.md) | [`wnba_stats_player_season_stats`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/wnba_stats_player_season_stats) | 2026-10-31 |
-| [`python/wnba_stats_03_team_season_stats_creation.py`](python/wnba_stats_03_team_season_stats_creation.py) | [`team_season_stats`](docs/datasets/team_season_stats.md) | [`wnba_stats_team_season_stats`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/wnba_stats_team_season_stats) | 2026-10-31 |
-| [`python/wnba_stats_04_lineups_creation.py`](python/wnba_stats_04_lineups_creation.py) | [`lineups`](docs/datasets/lineups.md) | [`wnba_stats_lineups`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/wnba_stats_lineups) | 2026-10-31 |
-| [`python/wnba_stats_05_rosters_creation.py`](python/wnba_stats_05_rosters_creation.py) | [`rosters`](docs/datasets/rosters.md) | [`wnba_stats_rosters`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/wnba_stats_rosters) | 2026-10-31 |
-| [`python/wnba_stats_06_coaches_creation.py`](python/wnba_stats_06_coaches_creation.py) | [`coaches`](docs/datasets/coaches.md) | [`wnba_stats_coaches`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/wnba_stats_coaches) | 2026-10-11 |
+| [`python/wnba_stats_02_player_season_stats_creation.py`](python/wnba_stats_02_player_season_stats_creation.py) | [`player_season_stats`](docs/datasets/player_season_stats.md) | [`wnba_stats_player_season_stats`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/wnba_stats_player_season_stats) | 2026-12-23 |
+| [`python/wnba_stats_03_team_season_stats_creation.py`](python/wnba_stats_03_team_season_stats_creation.py) | [`team_season_stats`](docs/datasets/team_season_stats.md) | [`wnba_stats_team_season_stats`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/wnba_stats_team_season_stats) | 2026-12-23 |
+| [`python/wnba_stats_04_lineups_creation.py`](python/wnba_stats_04_lineups_creation.py) | [`lineups`](docs/datasets/lineups.md) | [`wnba_stats_lineups`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/wnba_stats_lineups) | 2026-12-23 |
+| [`python/wnba_stats_05_rosters_creation.py`](python/wnba_stats_05_rosters_creation.py) | [`rosters`](docs/datasets/rosters.md) | [`wnba_stats_rosters`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/wnba_stats_rosters) | 2026-12-28 |
+| [`python/wnba_stats_06_coaches_creation.py`](python/wnba_stats_06_coaches_creation.py) | [`coaches`](docs/datasets/coaches.md) | [`wnba_stats_coaches`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/wnba_stats_coaches) | 2026-12-28 |
 | [`python/wnba_stats_07_draft_creation.py`](python/wnba_stats_07_draft_creation.py) | [`draft`](docs/datasets/draft.md) | [`wnba_stats_draft`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/wnba_stats_draft) | 2026-10-11 |
-| [`python/wnba_stats_08_schedules_creation.py`](python/wnba_stats_08_schedules_creation.py) | [`schedules`](docs/datasets/schedules.md) | [`wnba_stats_schedules`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/wnba_stats_schedules) | 2026-12-13 |
-| [`python/wnba_stats_09_player_game_logs_creation.py`](python/wnba_stats_09_player_game_logs_creation.py) | [`player_game_logs`](docs/datasets/player_game_logs.md) | [`wnba_stats_player_game_logs`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/wnba_stats_player_game_logs) | 2026-12-13 |
-| [`python/wnba_stats_10_pbp_creation.py`](python/wnba_stats_10_pbp_creation.py) | [`pbp`](docs/datasets/pbp.md) | [`wnba_stats_pbp`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/wnba_stats_pbp) | 2026-12-11 |
-| [`python/wnba_stats_11_game_rosters_creation.py`](python/wnba_stats_11_game_rosters_creation.py) | [`game_rosters`](docs/datasets/game_rosters.md) | [`wnba_stats_game_rosters`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/wnba_stats_game_rosters) | 2026-10-27 |
-| [`python/wnba_stats_12_officials_creation.py`](python/wnba_stats_12_officials_creation.py) | [`officials`](docs/datasets/officials.md) | [`wnba_stats_officials`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/wnba_stats_officials) | 2026-10-31 |
-| [`python/wnba_stats_13_player_boxscores_creation.py`](python/wnba_stats_13_player_boxscores_creation.py) | [`player_boxscores`](docs/datasets/player_boxscores.md) | [`wnba_stats_player_boxscores`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/wnba_stats_player_boxscores) | 2026-10-31 |
-| [`python/wnba_stats_14_team_boxscores_creation.py`](python/wnba_stats_14_team_boxscores_creation.py) | [`team_boxscores`](docs/datasets/team_boxscores.md) | [`wnba_stats_team_boxscores`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/wnba_stats_team_boxscores) | 2026-10-31 |
-| [`python/wnba_stats_15_shots_creation.py`](python/wnba_stats_15_shots_creation.py) | [`shots`](docs/datasets/shots.md) | [`wnba_stats_shots`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/wnba_stats_shots) | 2026-10-31 |
-| [`python/wnba_stats_16_rolling_windows_creation.py`](python/wnba_stats_16_rolling_windows_creation.py) | [`rolling_windows`](docs/datasets/rolling_windows.md) | [`wnba_stats_rolling_windows`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/wnba_stats_rolling_windows) | 2026-10-31 |
-| [`python/wnba_stats_17_metric_curves_creation.py`](python/wnba_stats_17_metric_curves_creation.py) | [`metric_curves`](docs/datasets/metric_curves.md) | [`wnba_stats_metric_curves`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/wnba_stats_metric_curves) | 2026-10-31 |
+| [`python/wnba_stats_08_schedules_creation.py`](python/wnba_stats_08_schedules_creation.py) | [`schedules`](docs/datasets/schedules.md) | [`wnba_stats_schedules`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/wnba_stats_schedules) | 2026-12-27 |
+| [`python/wnba_stats_09_player_game_logs_creation.py`](python/wnba_stats_09_player_game_logs_creation.py) | [`player_game_logs`](docs/datasets/player_game_logs.md) | [`wnba_stats_player_game_logs`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/wnba_stats_player_game_logs) | 2026-12-23 |
+| [`python/wnba_stats_10_pbp_creation.py`](python/wnba_stats_10_pbp_creation.py) | [`pbp`](docs/datasets/pbp.md) | [`wnba_stats_pbp`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/wnba_stats_pbp) | 2026-12-27 |
+| [`python/wnba_stats_11_game_rosters_creation.py`](python/wnba_stats_11_game_rosters_creation.py) | [`game_rosters`](docs/datasets/game_rosters.md) | [`wnba_stats_game_rosters`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/wnba_stats_game_rosters) | 2026-12-23 |
+| [`python/wnba_stats_12_officials_creation.py`](python/wnba_stats_12_officials_creation.py) | [`officials`](docs/datasets/officials.md) | [`wnba_stats_officials`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/wnba_stats_officials) | 2026-12-23 |
+| [`python/wnba_stats_13_player_boxscores_creation.py`](python/wnba_stats_13_player_boxscores_creation.py) | [`player_boxscores`](docs/datasets/player_boxscores.md) | [`wnba_stats_player_boxscores`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/wnba_stats_player_boxscores) | 2026-12-23 |
+| [`python/wnba_stats_14_team_boxscores_creation.py`](python/wnba_stats_14_team_boxscores_creation.py) | [`team_boxscores`](docs/datasets/team_boxscores.md) | [`wnba_stats_team_boxscores`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/wnba_stats_team_boxscores) | 2026-12-23 |
+| [`python/wnba_stats_15_shots_creation.py`](python/wnba_stats_15_shots_creation.py) | [`shots`](docs/datasets/shots.md) | [`wnba_stats_shots`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/wnba_stats_shots) | 2026-12-23 |
+| [`python/wnba_stats_16_rolling_windows_creation.py`](python/wnba_stats_16_rolling_windows_creation.py) | [`rolling_windows`](docs/datasets/rolling_windows.md) | [`wnba_stats_rolling_windows`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/wnba_stats_rolling_windows) | 2026-12-23 |
+| [`python/wnba_stats_17_metric_curves_creation.py`](python/wnba_stats_17_metric_curves_creation.py) | [`metric_curves`](docs/datasets/metric_curves.md) | [`wnba_stats_metric_curves`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/wnba_stats_metric_curves) | 2026-12-24 |
 | [`python/wnba_stats_18_shot_quality_creation.py`](python/wnba_stats_18_shot_quality_creation.py) | [`shot_quality`](docs/datasets/shot_quality.md) | [`wnba_stats_shot_quality`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/wnba_stats_shot_quality) | 2026-12-07 |
 | [`python/wnba_stats_19_gravity_creation.py`](python/wnba_stats_19_gravity_creation.py) | [`gravity`](docs/datasets/gravity.md) | [`wnba_stats_gravity`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/wnba_stats_gravity) | 2026-12-07 |
-| [`python/wnba_stats_20_team_strength_creation.py`](python/wnba_stats_20_team_strength_creation.py) | [`team_strength`](docs/datasets/team_strength.md) | [`wnba_stats_team_strength`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/wnba_stats_team_strength) | — |
+| [`python/wnba_stats_20_team_strength_creation.py`](python/wnba_stats_20_team_strength_creation.py) | [`team_strength`](docs/datasets/team_strength.md) | [`wnba_stats_team_strength`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/wnba_stats_team_strength) | 2026-12-31 |
+| [`python/wnba_stats_21_referee_assignments_creation.py`](python/wnba_stats_21_referee_assignments_creation.py) | [`referee_assignments`](docs/datasets/referee_assignments.md) | [`wnba_stats_referee_assignments`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/wnba_stats_referee_assignments) | 2027-01-02 |
+| [`python/wnba_stats_22_injury_report_creation.py`](python/wnba_stats_22_injury_report_creation.py) | [`injury_report`](docs/datasets/injury_report.md) | [`wnba_stats_injury_report`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/wnba_stats_injury_report) | 2027-01-02 |
 | [`python/wnba_stats_99_schedule_master_creation.py`](python/wnba_stats_99_schedule_master_creation.py) | [`schedule_master`](docs/datasets/schedule_master.md) | `wnba_stats/wnba_stats_schedule_master.parquet` (committed) | — |
 | [`python/wnba_stats_99_schedule_master_creation.py`](python/wnba_stats_99_schedule_master_creation.py) | [`games_in_data_repo`](docs/datasets/games_in_data_repo.md) | `wnba_stats/wnba_stats_games_in_data_repo.parquet` (committed) | — |
 <!-- END GENERATED: datasets -->

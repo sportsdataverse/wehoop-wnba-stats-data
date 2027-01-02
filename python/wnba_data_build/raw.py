@@ -32,6 +32,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -272,6 +273,20 @@ def season_variants(root: str | Path, endpoint: str, season: int) -> list[str]:
         return []
     names = (str(e.get("name", "")) for e in listing if isinstance(e, dict))
     return sorted(n[:-5] for n in names if n.endswith(".json"))
+
+
+def read_captures(root: str | Path, endpoint: str, season: int) -> dict[str, Any]:
+    """Every payload under ``{endpoint}/{season}/`` by file stem, in name order.
+
+    For the folders with one file per date. The listing says each file exists, so one that cannot
+    be read raises: building without it would drop its games in silence.
+    """
+    stems = season_variants(root, endpoint, season)
+    with ThreadPoolExecutor(max_workers=8) as pool:  # a URL root is one HTTP GET per file
+        payloads = list(pool.map(lambda s: read_season(root, endpoint, season, s), stems))
+    if bad := [s for s, p in zip(stems, payloads) if not p]:
+        raise ValueError(f"{endpoint}/{season}: cannot read {', '.join(bad[:5])}")
+    return dict(zip(stems, payloads))
 
 
 def iter_game_payloads(

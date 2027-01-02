@@ -10,9 +10,9 @@ Team strength -- adjusted offensive, defensive and net ratings, strength of sche
 | **Release tag** | [`wnba_stats_team_strength`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/wnba_stats_team_strength) |
 | **File stem** | `team_strength_{season}.{parquet,csv,rds}` |
 | **Seasons built** | — |
-| **Last published** | — (newest release asset) |
-| **Tag created** | — |
-| **Release assets** | — |
+| **Last published** | 2026-12-31 (newest release asset) |
+| **Tag created** | 2026-12-16 |
+| **Release assets** | 93 |
 
 ## Automation
 

@@ -8,7 +8,7 @@ WNBA Stats Player Boxscores from wehoop data repository — `boxscoretraditional
 | **Release tag** | [`wnba_stats_player_boxscores`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/wnba_stats_player_boxscores) |
 | **File stem** | `player_boxscores_{season}.{parquet,csv,rds}` |
 | **Seasons built** | 1997–2026 (30 seasons) |
-| **Last published** | 2026-10-31 (newest release asset) |
+| **Last published** | 2026-12-23 (newest release asset) |
 | **Tag created** | 2023-04-03 |
 | **Release assets** | 8 |
 
@@ -88,4 +88,4 @@ WNBA Stats Player Boxscores from wehoop data repository — `boxscoretraditional
 | 2023 | 260 | 260 |
 | 2024 | 262 | 262 |
 | 2025 | 310 | 310 |
-| 2026 | 352 | 352 |
+| 2026 | 353 | 353 |

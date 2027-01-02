@@ -10,7 +10,7 @@ Rolling shooting form -- every shooter's last N field-goal attempts (`fga`, metr
 | **Release tag** | [`wnba_stats_rolling_windows`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/wnba_stats_rolling_windows) |
 | **File stem** | `rolling_windows_{season}.{parquet,csv,rds}` |
 | **Seasons built** | — |
-| **Last published** | 2026-10-31 (newest release asset) |
+| **Last published** | 2026-12-23 (newest release asset) |
 | **Tag created** | 2026-10-01 |
 | **Release assets** | 93 |
 

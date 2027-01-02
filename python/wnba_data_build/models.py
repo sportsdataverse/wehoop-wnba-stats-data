@@ -31,7 +31,7 @@ _PL_TYPES: dict[type, pl.DataType] = {
     float: pl.Float64,
     bool: pl.Boolean,
     date: pl.Date,
-    datetime: pl.Datetime('us'),
+    datetime: pl.Datetime("us"),
 }
 
 
@@ -1299,6 +1299,45 @@ class Gravity(WnbaStatsDataset):
     ast: Optional[float] = None
 
 
+class RefereeAssignments(WnbaStatsDataset):
+    """`referee_assignments` -- the announced crew, one row per official per game."""
+
+    season: Optional[int] = None
+    season_type_id: Optional[str] = None
+    game_id: Optional[str] = None
+    game_date: Optional[date] = None
+    home_team_id: Optional[int] = None
+    away_team_id: Optional[int] = None
+    home_team_abbr: Optional[str] = None
+    away_team_abbr: Optional[str] = None
+    crew_position: Optional[int] = None
+    official_id: Optional[int] = None
+    official_name: Optional[str] = None
+    jersey_num: Optional[str] = None
+
+
+class InjuryReport(WnbaStatsDataset):
+    """`injury_report` -- the official injury report, one row per listing per version."""
+
+    season: Optional[int] = None
+    report_datetime: Optional[datetime] = None
+    game_date: Optional[date] = None
+    game_time: Optional[str] = None
+    report_matchup: Optional[str] = None
+    away_team_abbr: Optional[str] = None
+    home_team_abbr: Optional[str] = None
+    team: Optional[str] = None
+    report_player_name: Optional[str] = None
+    current_status: Optional[str] = None
+    reason: Optional[str] = None
+    category: Optional[str] = None
+    previous_status: Optional[str] = None
+    game_id: Optional[str] = None
+    team_id: Optional[int] = None
+    person_id: Optional[int] = None
+    match_method: Optional[str] = None
+
+
 MODELS: dict[str, type[WnbaStatsDataset]] = {
     "standings": Standings,
     "player_season_stats": PlayerSeasonStats,
@@ -1320,6 +1359,8 @@ MODELS: dict[str, type[WnbaStatsDataset]] = {
     "team_strength": TeamStrength,
     "shot_quality": ShotQuality,
     "gravity": Gravity,
+    "referee_assignments": RefereeAssignments,
+    "injury_report": InjuryReport,
     "schedule_master": ScheduleMaster,
     "games_in_data_repo": GamesInDataRepo,
 }

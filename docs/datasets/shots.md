@@ -8,7 +8,7 @@ WNBA Stats Shots from wehoop data repository — `derived` (derived-level).
 | **Release tag** | [`wnba_stats_shots`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/wnba_stats_shots) |
 | **File stem** | `shots_{season}.{parquet,csv,rds}` |
 | **Seasons built** | — |
-| **Last published** | 2026-10-31 (newest release asset) |
+| **Last published** | 2026-12-23 (newest release asset) |
 | **Tag created** | 2026-05-11 |
 | **Release assets** | 95 |
 

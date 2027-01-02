@@ -8,7 +8,7 @@ WNBA Stats Game Rosters from wehoop data repository — `boxscoresummaryv2` (gam
 | **Release tag** | [`wnba_stats_game_rosters`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/wnba_stats_game_rosters) |
 | **File stem** | `game_rosters_{season}.{parquet,csv,rds}` |
 | **Seasons built** | 1997–2026 (30 seasons) |
-| **Last published** | 2026-10-27 (newest release asset) |
+| **Last published** | 2026-12-23 (newest release asset) |
 | **Tag created** | 2026-05-11 |
 | **Release assets** | 95 |
 
@@ -64,4 +64,4 @@ WNBA Stats Game Rosters from wehoop data repository — `boxscoresummaryv2` (gam
 | 2023 | 260 | 260 |
 | 2024 | 262 | 262 |
 | 2025 | 310 | 310 |
-| 2026 | 310 | 352 |
+| 2026 | 311 | 353 |

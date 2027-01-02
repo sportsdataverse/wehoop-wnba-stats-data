@@ -10,9 +10,9 @@ From stats.wnba.com `gravityleaders` (LeagueID 10), the WNBA twin of nba.com's I
 | **Release tag** | [`wnba_stats_gravity`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/wnba_stats_gravity) |
 | **File stem** | `gravity_{season}.{parquet,csv,rds}` |
 | **Seasons built** | — |
-| **Last published** | — (newest release asset) |
-| **Tag created** | — |
-| **Release assets** | — |
+| **Last published** | 2026-12-07 (newest release asset) |
+| **Tag created** | 2026-12-07 |
+| **Release assets** | 9 |
 
 ## Automation
 

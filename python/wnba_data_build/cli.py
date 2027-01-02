@@ -24,6 +24,8 @@ CLI is where that routing lives:
   ``{--base}/shots/parquet/shots_{season}.parquet`` (a standalone backfill).
 * ``shot_quality`` / ``gravity`` -> :func:`~wnba_data_build.inside_the_game.build_inside_the_game`
   (flat ``{params, rows}`` payloads, one per season type).
+* ``referee_assignments`` / ``injury_report`` -> their own modules (one raw file per date, joined to
+  the schedule; ``injury_report`` takes its player ids from this run's boxscores and rosters).
 
 Publish is controller-gated
 ---------------------------
@@ -51,10 +53,12 @@ from .datasets import (
     RELEASE_NOTES,
     Dataset,
 )
+from .injury_report import build_injury_report
 from .inside_the_game import build_inside_the_game
 from .io import write_release_formats
 from .manifest import check_tags
 from .publish import upload_artifacts
+from .referee_assignments import build_referee_assignments
 from .v3_cutover import EXIT_MANIFEST_DRIFT
 
 _REPO = "sportsdataverse/sportsdataverse-data"
@@ -123,6 +127,8 @@ def build_dataset(
     _pbp: Optional[pl.DataFrame] = None,
     _shots: Optional[pl.DataFrame] = None,
     _schedule: Optional[pl.DataFrame] = None,
+    _box: Optional[pl.DataFrame] = None,
+    _rosters: Optional[pl.DataFrame] = None,
     base: str | Path = "wnba_stats",
 ) -> pl.DataFrame:
     """Build one dataset for one season, routing v3-nested datasets to their builders.
@@ -132,7 +138,8 @@ def build_dataset(
     the same for ``rolling_windows`` and ``metric_curves`` (derived from shots), which
     otherwise read the committed tree under ``base``, and ``_schedule`` hands
     ``rolling_windows`` this run's ``schedules`` frame to date games the committed
-    master does not hold yet.
+    master does not hold yet (``referee_assignments`` and ``injury_report`` too). ``_box`` and
+    ``_rosters`` are this run's ``player_boxscores`` and ``rosters``, for ``injury_report``.
     """
     if dataset.key == "pbp":
         return _pbp if _pbp is not None else _build.build_pbp(root, season)
@@ -152,6 +159,10 @@ def build_dataset(
         return _build.build_boxscores(root, season, team_level=True)
     if dataset.key in INSIDE_THE_GAME:
         return build_inside_the_game(root, dataset, season)
+    if dataset.key == "referee_assignments":
+        return build_referee_assignments(root, season, base, _schedule)
+    if dataset.key == "injury_report":
+        return build_injury_report(root, season, base, _box, _rosters, _schedule)
     return _build.build(root, dataset, season)
 
 
@@ -176,6 +187,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         # when they are in the run.
         shots: Optional[pl.DataFrame] = None
         schedule: Optional[pl.DataFrame] = None
+        box: Optional[pl.DataFrame] = None
+        rosters: Optional[pl.DataFrame] = None
         for dataset in datasets:
             if dataset.first_season is not None and season < dataset.first_season:
                 print(
@@ -184,12 +197,24 @@ def main(argv: Optional[list[str]] = None) -> int:
                 )
                 continue
             df = build_dataset(
-                root, dataset, season, _pbp=pbp, _shots=shots, _schedule=schedule, base=args.base
+                root,
+                dataset,
+                season,
+                _pbp=pbp,
+                _shots=shots,
+                _schedule=schedule,
+                _box=box,
+                _rosters=rosters,
+                base=args.base,
             )
             if dataset.key == "shots":
                 shots = df
             if dataset.key == "schedules":
                 schedule = df
+            if dataset.key == "player_boxscores":
+                box = df
+            if dataset.key == "rosters":
+                rosters = df
             if df.is_empty():
                 print(f"skip {dataset.key} {season}: no rows")
                 continue

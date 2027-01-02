@@ -8,7 +8,7 @@ WNBA Stats Coaches from wehoop data repository — `commonteamroster` (season-le
 | **Release tag** | [`wnba_stats_coaches`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/wnba_stats_coaches) |
 | **File stem** | `coaches_{season}.{parquet,csv,rds}` |
 | **Seasons built** | — |
-| **Last published** | 2026-10-11 (newest release asset) |
+| **Last published** | 2026-12-28 (newest release asset) |
 | **Tag created** | 2026-05-11 |
 | **Release assets** | 92 |
 

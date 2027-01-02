@@ -65,6 +65,9 @@ create_release("wnba_stats_team_strength",       "WNBA Team Strength Data (deriv
 # Stages 18-19: Inside the Game (stats.wnba.com shotqualityleaders / gravityleaders).
 create_release("wnba_stats_shot_quality",       "WNBA Shot Quality Leaders Data (from stats.wnba.com)")
 create_release("wnba_stats_gravity",            "WNBA Gravity Leaders Data (from stats.wnba.com)")
+# Stages 21-22: the league office's referee assignments and injury report PDFs.
+create_release("wnba_stats_referee_assignments", "WNBA Referee Assignments Data (from official.nba.com)")
+create_release("wnba_stats_injury_report",      "WNBA Official Injury Report Data (from the league's PDFs)")
 
 # Program V (D26d) cutover targets. `wnba_stats_game_lineups` is the PER-GAME
 # lineups dataset and is deliberately NOT `wnba_stats_lineups` above, which

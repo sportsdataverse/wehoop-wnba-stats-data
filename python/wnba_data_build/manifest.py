@@ -66,6 +66,9 @@ _NEW_TAG_ENDPOINTS: dict[str, str] = {
     # Stages 18-19: Inside the Game, one payload per season type.
     "wnba_stats_shot_quality": "stats.wnba.com/shotqualityleaders",
     "wnba_stats_gravity": "stats.wnba.com/gravityleaders",
+    # Stages 21-22: the league office's files, one per date.
+    "wnba_stats_referee_assignments": "official.nba.com referee assignments",
+    "wnba_stats_injury_report": "ak-static.cms.nba.com/referee/wnba_injury (PDF)",
     # playoffs_* derived from boxscorematchupsv3 (see matchups_cli)
     "wnba_stats_matchups": "stats.wnba.com/leagueseasonmatchups + boxscorematchupsv3",
 }

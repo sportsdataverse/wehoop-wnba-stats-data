@@ -8,9 +8,9 @@ WNBA Stats Play-by-Play from wehoop data repository — `playbyplayv3` (game-lev
 | **Release tag** | [`wnba_stats_pbp`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/wnba_stats_pbp) |
 | **File stem** | `play_by_play_{season}.{parquet,csv,rds}` |
 | **Seasons built** | 1997–2026 (30 seasons) |
-| **Last published** | 2026-10-31 (newest release asset) |
+| **Last published** | 2026-12-27 (newest release asset) |
 | **Tag created** | 2023-04-03 |
-| **Release assets** | 99 |
+| **Release assets** | 96 |
 
 ## Automation
 
@@ -55,7 +55,7 @@ WNBA Stats Play-by-Play from wehoop data repository — `playbyplayv3` (game-lev
 | season | games built | games known |
 |---:|---:|---:|
 | 1997 | 115 | 115 |
-| 1998 | 158 | 158 |
+| 1998 | 157 | 158 |
 | 1999 | 203 | 203 |
 | 2000 | 272 | 272 |
 | 2001 | 274 | 274 |
@@ -63,7 +63,7 @@ WNBA Stats Play-by-Play from wehoop data repository — `playbyplayv3` (game-lev
 | 2003 | 257 | 257 |
 | 2004 | 240 | 240 |
 | 2005 | 238 | 238 |
-| 2006 | 257 | 257 |
+| 2006 | 256 | 257 |
 | 2007 | 241 | 241 |
 | 2008 | 259 | 259 |
 | 2009 | 241 | 241 |
@@ -75,7 +75,7 @@ WNBA Stats Play-by-Play from wehoop data repository — `playbyplayv3` (game-lev
 | 2015 | 225 | 225 |
 | 2016 | 220 | 220 |
 | 2017 | 219 | 219 |
-| 2018 | 221 | 221 |
+| 2018 | 220 | 221 |
 | 2019 | 220 | 220 |
 | 2020 | 147 | 147 |
 | 2021 | 209 | 209 |
@@ -83,4 +83,4 @@ WNBA Stats Play-by-Play from wehoop data repository — `playbyplayv3` (game-lev
 | 2023 | 260 | 260 |
 | 2024 | 262 | 262 |
 | 2025 | 310 | 310 |
-| 2026 | 352 | 352 |
+| 2026 | 352 | 353 |

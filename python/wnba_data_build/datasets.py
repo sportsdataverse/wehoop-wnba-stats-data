@@ -248,6 +248,28 @@ DATASETS: tuple[Dataset, ...] = (
         f"WNBA Stats Team Strength {_R}",
         level="derived",
     ),
+    # -- the league office's files (stages 21-22) --------------------------------------
+    #
+    # One raw file per date, joined to the schedule. referee_assignments is
+    # official.nba.com's crew list; injury_report is the league's PDFs, already parsed.
+    Dataset(
+        "referee_assignments",
+        "official_nba_referee_assignments",
+        None,
+        "referee_assignments",
+        "wnba_stats_referee_assignments",
+        f"WNBA Stats Referee Assignments {_R}",
+        first_season=2018,  # the feed has the WNBA from May 2018
+    ),
+    Dataset(
+        "injury_report",
+        "injury_report",
+        None,
+        "injury_report",
+        "wnba_stats_injury_report",
+        f"WNBA Stats Official Injury Report {_R}",
+        first_season=2026,  # the league's archive starts 2026-05-07
+    ),
 )
 
 #: Left out of a run that names no dataset (the daily compile). Publishing follows every
@@ -335,6 +357,32 @@ RELEASE_NOTES["wnba_stats_gravity"] = _ITG.format(
     "columns (`pts`, `reb`, `ast`, ...) are per-game averages.",
     cut="GP 28 and 19.1 MPG; playoff rows go down to GP 2",
     tag="gravity",
+)
+
+RELEASE_NOTES["wnba_stats_referee_assignments"] = (
+    "Referee crews from official.nba.com's daily assignments: one row per official per game, for "
+    "regular season and playoffs (`season_type_id`). `crew_position` is the league's order; it does "
+    "not name the roles, but the first is the crew chief by custom, and a fourth is the alternate. A "
+    "postponed game appears once, on the day it was played, and a game that was called off does not "
+    "appear. The crew is the one announced that morning, so a late change can differ from "
+    "`wnba_stats_officials`, which has the officials of the box score. Match officials between the two "
+    "by `official_id` first and then by name: in 2018 a dozen or so carry another id there, and in 2022 "
+    "two do. The league's files for 2018-05-18 to 2018-05-21 (8 games) and 2021-07-04 (2 games) list no "
+    "crew, so those games are missing. Columns match hoopR-nba-stats-data's "
+    "`nba_stats_referee_assignments`. Span 2018-05-22 to present (seasons are calendar years)."
+)
+RELEASE_NOTES["wnba_stats_injury_report"] = (
+    "The WNBA's official injury report -- every version whose listings changed, one row per listing. "
+    "The league re-publishes the report every 15 minutes, so a player appears once per kept version "
+    "she is listed in, and `report_datetime` (US/Eastern, naive) tells the versions apart. "
+    "`current_status` is the printed status; a team that had not filed by a version is one row with a "
+    'null `report_player_name` and `reason` "NOT YET SUBMITTED". `game_id` and `team_id` are joined '
+    "from the schedule (`game_id` is null for a game not played on its printed date); `person_id` is "
+    "matched by name on the team from the season's player boxscores, then its rosters "
+    "(`match_method` exact / family / league / roster, null when unmatched). `category` and "
+    "`previous_status` are always null: the WNBA does not print them, and they stay so the columns "
+    "match hoopR-nba-stats-data's `nba_stats_injury_report`. Span 2026-05-07 (the archive's first "
+    "report) to present; seasons are calendar years."
 )
 
 BY_KEY: dict[str, Dataset] = {d.key: d for d in DATASETS}

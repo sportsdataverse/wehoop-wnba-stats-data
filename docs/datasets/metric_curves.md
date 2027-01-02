@@ -10,7 +10,7 @@ FG% by shot distance -- league, team and player curves per season, computed by `
 | **Release tag** | [`wnba_stats_metric_curves`](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/wnba_stats_metric_curves) |
 | **File stem** | `metric_curves_{season}.{parquet,csv,rds}` |
 | **Seasons built** | — |
-| **Last published** | 2026-10-31 (newest release asset) |
+| **Last published** | 2026-12-24 (newest release asset) |
 | **Tag created** | 2026-10-01 |
 | **Release assets** | 93 |
 
