@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import os
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -41,6 +42,12 @@ from wnba_data_build.io import RDS_CLASS
 
 REPO = Path(__file__).resolve().parents[2]
 MODELS_PATH = REPO / "models" / "box_prior_v2.json"
+#: The same walk-forward box priors fitted without a player's listed height and position (age and every box
+#: rate stay): sportsdataverse-py ``tools/fit_box_prior_v2.py --league wnba --height-free``. Read in place of
+#: :data:`MODELS_PATH` only while :data:`HEIGHT_FREE_ENV` is ``1``. Off by default and never published:
+#: the CLI refuses to upload with it (models/REGISTRY.md).
+HEIGHT_FREE_MODELS_PATH = MODELS_PATH.with_name("box_prior_v2_height_free.json")
+HEIGHT_FREE_ENV = "SDV_BOX_PRIOR_HEIGHT_FREE"
 POSS_DIR = REPO / "wnba_stats" / "possessions" / "parquet"
 
 #: The filter's first season: the box prior is walk-forward from 2006 (earlier models learned from later
@@ -100,10 +107,20 @@ def model_record(m: BoxPriorModel) -> dict:
     }
 
 
-def load_box_prior_models(path: Path = MODELS_PATH) -> dict[int, BoxPriorModel]:
-    """``{season: BoxPriorModel}`` from the committed JSON; a model that learned from its own season raises."""
+def height_free() -> bool:
+    """Whether this process builds the box prior columns and the current rating without height and position."""
+    return os.environ.get(HEIGHT_FREE_ENV, "") == "1"
+
+
+def load_box_prior_models(path: Optional[Path] = None) -> dict[int, BoxPriorModel]:
+    """``{season: BoxPriorModel}`` from the committed JSON; a model that learned from its own season raises.
+
+    ``path`` defaults to :data:`MODELS_PATH`, or to :data:`HEIGHT_FREE_MODELS_PATH` while :func:`height_free`.
+    """
     import numpy as np
 
+    if path is None:
+        path = HEIGHT_FREE_MODELS_PATH if height_free() else MODELS_PATH
     out = {}
     for r in json.loads(Path(path).read_text(encoding="utf-8"))["models"]:
         m = BoxPriorModel(

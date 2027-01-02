@@ -20,6 +20,20 @@ tag at a time (stages 10-12 run by hand; nothing schedules them).
 | WNBA playtype impact (matchup defensive RAPM; sdv-py `wnba_matchup_drapm`) | `wnba_playtype_impact_matchup_drapm_{season}` (parquet, `.rds`, `.csv`), 2023-2026, plus `wnba_playtype_impact_card.json` | `wnba_playtype_impact` | this repo's committed `wnba_stats/matchups` regular-season totals (the `wnba_stats_matchups` release; stats.wnba.com `leagueseasonmatchups` starts in 2023) | `wnba_model_publish/playtype_impact.py::build_wnba_playtype_impact` (sdv-py `wnba_matchup_drapm`, fed through its `matchups=` hook; point estimates only, no standard error). Foul drawing and expected turnovers are dropped for the WNBA (owner decision 2026-12-13): both need a Synergy play-type mix, and stats.wnba.com `synergyplaytypes` returns 0 rows, so there is no Synergy mix | the build's guards: a defender rated twice or a null or non-finite float raises; a season rating under 100 defenders is not written (observed 115-155) | never | by hand (`scripts/wnba_models.sh 11`) |
 | WNBA stints, lineup units and on/off per game (stage 12: player stints, every group of two to five teammates, team numbers with each player on and off) | `wnba_game_stints_{season}`, `wnba_game_units_{season}` (no csv), `wnba_game_on_off_{season}`, parquet + rds + csv, 1997 on; one `{tag}_card.json` per tag; release-only | `wnba_game_stints`, `wnba_game_units`, `wnba_game_on_off` | the published play-by-play, lineups, possessions and schedule releases, no fitted model | `wnba_model_publish game-stints` (`python/wnba_model_12_game_stints.py`) | no null or duplicate key; every finished game with play-by-play in all three tables; a finished game other than preseason or All-Star without play-by-play after 3 days fails, except 1029800096 and 1020600130 (empty at the source); share of team-games off the official final score within `LIMITS` (2019 on: 0.3%, on/off 0.1% of games; larger for 1997-2018); no stint outside its period's clock; a game without a clock fails; a period nobody played is dropped and listed on the card (`periods_not_played`). All 30 seasons pass (measured 2026-12-26) | first publish approved 2026-12-26; `built_at` on each card has the last one | by hand: `.github/workflows/wnba_game_stints.yml` (`dry_run` defaults true) |
 
+Box prior without height (`models/box_prior_v2_height_free.json`; read only when `SDV_BOX_PRIOR_HEIGHT_FREE=1`): the
+same walk-forward models, 1997-2027, fitted without `height_rel` and `position_c` (age and the box rates stay). NOT
+published: with the variable set, `impact` and `current-impact` build only and mark their folder, and the CLI refuses to
+upload with the variable set or from a marked folder. `impact` and `upload` publish by default here, so with the variable
+set they run only with `--dry-run`. Fitted 2027-01-02 on that day's possessions with sportsdataverse-py
+`tools/fit_box_prior_v2.py --league wnba --height-free`, then
+`scripts/export_box_prior_models.py OUT --next 2027 --dest` this file, run with a sportsdataverse that has
+`train_box_prior(features=)`. Measured that day on 1998-2026, fixed penalty, height-free less a same-day fit with
+height: held-out error -0.009 hundredths of a percent (SE 0.034) on the player folds and +0.005 (SE 0.086) on the
+chronological split; `reml_rapm` of players with 1,000+ possessions, 2022-2026, correlates 0.9954 to 0.9983 and moves
+0.12 to 0.17 on average, 0.86 at most. Against the published column, which is fitted on earlier possessions: 0.9953 to
+0.9979, 0.13 to 0.17 on average, 0.72 at most. Publishing it needs an owner decision and a republish of every season;
+the daily current rating's filter constants were not refit for it.
+
 Known data caveats (inherited, recorded so nobody rediscovers them):
 - `gamerotation` was captured for only 27/220 games in 2010 → pre-~2015
   lineups sparse by design (a `-raw` sweep decision).

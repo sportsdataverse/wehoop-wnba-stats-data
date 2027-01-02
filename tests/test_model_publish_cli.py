@@ -87,3 +87,41 @@ def test_impact_exits_1_when_an_asset_did_not_upload(monkeypatch, tmp_path, caps
     assert "wnba_player_impact_2021.csv" in capsys.readouterr().err
     failed = []
     assert cli.main(argv) == 0
+
+
+def test_cli_never_uploads_a_build_made_without_height(monkeypatch, tmp_path, capsys):
+    """SDV_BOX_PRIOR_HEIGHT_FREE=1 builds only: every upload stops, and the folder it wrote stays unpublished."""
+    from wnba_model_publish import builders, cli
+    from wnba_model_publish import current_impact as C
+
+    def planned(*a, dry_run=False, **k):
+        assert dry_run, "uploaded"
+        return {"files": [], "uploaded": 0, "failed": []}
+
+    built: list[str] = []  # stubbed before anything runs: a guard that fails must never start a real build
+
+    def no_games(name):
+        return lambda *a, **k: built.append(name) or []
+
+    monkeypatch.setattr(cli, "upload_artifacts", planned)
+    monkeypatch.setattr(builders, "build_wnba_player_impact", no_games("impact"))
+    monkeypatch.setattr(C, "build_wnba_current_impact", no_games("current-impact"))
+    out = tmp_path / "out"
+    impact = ["impact", "--seasons", "2026", "--out", str(out), "--no-proxy"]  # uploads unless --dry-run
+    current = ["current-impact", "--seasons", "2026", "--out", str(out), "--raw-store-dir", str(tmp_path)]
+    upload = ["upload", "--dir", str(out), "--tag", "wnba_player_impact"]  # uploads unless --dry-run
+    monkeypatch.setenv(C.HEIGHT_FREE_ENV, "1")
+    for cmd in (impact, [*current, "--publish"], upload):
+        with pytest.raises(SystemExit, match="is set, and that version is not published"):
+            cli.main(cmd)
+    assert not built and not out.exists()  # a refused publish builds nothing
+    assert cli.main([*impact, "--dry-run"]) == 0
+    assert built == ["impact"] and (out / cli.HEIGHT_FREE_MARK).exists()
+    assert "build only" in capsys.readouterr().out
+    monkeypatch.delenv(C.HEIGHT_FREE_ENV)  # a later shell without the switch still cannot upload that folder
+    for cmd in (impact, [*current, "--publish"], upload):
+        with pytest.raises(SystemExit, match="holds a build made without height"):
+            cli.main(cmd)
+    assert built == ["impact"]
+    assert cli.main([*upload, "--dry-run"]) == 0  # plans only
+    assert cli.main(current) == 0  # without --publish nothing is uploaded, with or without the switch
