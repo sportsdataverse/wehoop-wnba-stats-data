@@ -466,8 +466,44 @@ def _resolve_proxy_provider(no_proxy: bool, raw_store_dir: str | None = None):
     return RoundRobin(proxies).next
 
 
+#: Left in a folder built with ``SDV_BOX_PRIOR_HEIGHT_FREE=1``: nothing in a folder that holds it is uploaded.
+HEIGHT_FREE_MARK = "BOX_PRIOR_HEIGHT_FREE_NOT_PUBLISHED"
+#: These upload unless ``--dry-run`` is passed; every other command uploads only with ``--publish``.
+_UPLOADS_BY_DEFAULT = ("impact", "upload")
+
+
+def _keep_height_free_unpublished(args) -> None:
+    """Stop any upload of a build made without height, and mark the folder such a build writes.
+
+    The box prior columns and the current rating built with ``current_impact.HEIGHT_FREE_ENV`` are for
+    comparison only (models/REGISTRY.md): publishing them is an owner decision and a republish of every season.
+    ``impact`` and ``upload`` publish by default here, so with the variable set they run only with ``--dry-run``.
+    """
+    from .current_impact import HEIGHT_FREE_ENV, height_free
+
+    # The one folder a command builds into or uploads from: --out, or `upload --dir`.
+    folder = getattr(args, "out", None) or getattr(args, "artifacts_dir", None)
+    marked = folder is not None and (Path(folder) / HEIGHT_FREE_MARK).exists()
+    uploads = not getattr(args, "dry_run", False) and (
+        args.cmd in _UPLOADS_BY_DEFAULT or getattr(args, "publish", False)
+    )
+    if uploads and (height_free() or marked):
+        why = f"{HEIGHT_FREE_ENV}=1 is set" if height_free() else f"{folder} holds a build made without height"
+        raise SystemExit(
+            f"{args.cmd}: {why}, and that version is not published (models/REGISTRY.md). "
+            f"Pass --dry-run to build or plan only; to publish, unset {HEIGHT_FREE_ENV} and build into a fresh folder."
+        )
+    if height_free() and args.cmd in ("impact", "current-impact"):
+        Path(folder).mkdir(parents=True, exist_ok=True)
+        (Path(folder) / HEIGHT_FREE_MARK).write_text(
+            f"built with {HEIGHT_FREE_ENV}=1; not for upload\n", encoding="utf-8"
+        )
+        print(f"{args.cmd}: {HEIGHT_FREE_ENV}=1, box priors without height and position; build only")
+
+
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
+    _keep_height_free_unpublished(args)
     if args.cmd == "impact":
         from .builders import build_wnba_player_impact
 

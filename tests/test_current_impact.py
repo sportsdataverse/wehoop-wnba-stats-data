@@ -458,3 +458,60 @@ def test_publish_refuses_an_out_dir_holding_other_tables(monkeypatch, tmp_path):
     argv = ["current-impact", "--seasons", "2015", "--out", str(tmp_path), "--raw-store-dir", str(tmp_path), "--dry-run"]
     with pytest.raises(SystemExit, match="other tables"):
         cli.main(argv)
+
+
+BODY = ("height_rel", "position_c")
+
+
+def test_the_height_free_models_are_read_only_with_the_switch(models, monkeypatch):
+    """Unset or ``0`` reads the published models; ``1`` the ones fitted without height and position."""
+    for off in (None, "0", ""):
+        monkeypatch.delenv(C.HEIGHT_FREE_ENV, raising=False)
+        if off is not None:
+            monkeypatch.setenv(C.HEIGHT_FREE_ENV, off)
+        assert not C.height_free()
+        assert C.load_box_prior_models()[2015].feature_names == models[2015].feature_names
+    monkeypatch.setenv(C.HEIGHT_FREE_ENV, "1")
+    free = C.load_box_prior_models()
+    assert sorted(free) == sorted(models)
+    for s, m in free.items():
+        assert m.feature_names == [n for n in models[s].feature_names if n not in BODY], s
+        assert m.train_seasons == models[s].train_seasons, s  # the same walk-forward seasons
+    assert C.load_box_prior_models(C.MODELS_PATH)[2015].feature_names == models[2015].feature_names
+
+
+def test_height_free_columns_do_not_move_with_a_listed_height(models, store, monkeypatch):
+    """Six more listed inches for half the league move the published columns and not the height-free ones."""
+    raw = str(store[0])
+    lp, lt = C.season_logs(2015, raw)
+    dates = lt.select("game_id", pl.col("game_date").cast(pl.Utf8).str.slice(0, 10).str.to_date()).unique("game_id")
+    poss = C.regular_possessions(2015, store[1], dates)
+    bio = C.season_bio(2015, raw)
+    taller = bio.with_columns(
+        pl.when(pl.col("player_id") % 2 == 0).then(pl.col("height_in") + 6).otherwise(pl.col("height_in")).alias("height_in"),
+        (5.0 - pl.col("position_num")).alias("position_num"),
+    )
+    monkeypatch.setenv(C.HEIGHT_FREE_ENV, "1")
+    free = C.load_box_prior_models()[2015]
+
+    def moved(model):
+        a = C.box_prior_columns(poss, lp, lt, bio, model).sort("player_id")
+        b = C.box_prior_columns(poss, lp, lt, taller, model).sort("player_id")
+        return max(float((a[c] - b[c]).abs().max()) for c in C.D38_COLUMNS)
+
+    assert moved(models[2015]) > 0.5  # observed on the slice: 1.47 from the height and position alone
+    assert moved(free) < 1e-9
+
+
+def test_the_current_rating_builds_from_the_height_free_models(models, store, tmp_path, monkeypatch):
+    """With the switch and no models passed, the build reads the height-free file: the same rows, close values
+    (observed on the slice, 669 rows: the total rating correlates 0.982 and moves up to 0.81)."""
+    monkeypatch.setattr(C, "_today", lambda: dt.date(2015, 6, 17))
+    a = pl.read_parquet(_build(models, store, tmp_path / "a")[0]["path"])
+    monkeypatch.setenv(C.HEIGHT_FREE_ENV, "1")
+    b = pl.read_parquet(_build(None, store, tmp_path / "b")[0]["path"])
+    j = a.join(b, on=["player_id", "as_of"], suffix="_b")
+    assert j.height == a.height == b.height > 600
+    moved = (j["current_impact"] - j["current_impact_b"]).abs().max()
+    assert 0.3 < moved < 1.5
+    assert np.corrcoef(j["current_impact"], j["current_impact_b"])[0, 1] > 0.95
