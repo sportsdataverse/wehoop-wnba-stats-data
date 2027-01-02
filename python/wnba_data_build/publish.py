@@ -138,6 +138,8 @@ PKG_FUNCTION: dict[str, str] = {
     "wnba_stats_game_lineups": "sportsdataverse.wnba.load_wnba_stats_game_lineups()",
     "wnba_stats_game_rosters": "wehoop::load_wnba_stats_game_rosters_manifest()",
     "wnba_stats_lineups": "wehoop::load_wnba_stats_lineups_manifest()",
+    "wnba_stats_injury_report": "sportsdataverse.wnba.load_wnba_stats_injury_report()",
+    "wnba_stats_referee_assignments": "sportsdataverse.wnba.load_wnba_stats_referee_assignments()",
     "wnba_stats_officials": "wehoop::load_wnba_stats_officials_manifest()",
     "wnba_stats_pbp": "wehoop::load_wnba_stats_pbp_manifest()",
     "wnba_stats_player_boxscores": "sportsdataverse.wnba.load_wnba_stats_player_boxscores()",
