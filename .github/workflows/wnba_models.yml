@@ -2,7 +2,7 @@ name: WNBA Model Datasets
 
 # Manual-only publisher for the `wnba_player_impact` release on
 # sportsdataverse-data: the per-season player-impact suite
-# (RAPM / adj-RAPM / SPM / BPM / DARKO / WAR, and BB-D38's box prior +
+# (RAPM / adj-RAPM / SPM / BPM / BOBAN / WAR, and BB-D38's box prior +
 # reml_rapm on Regular Season rows) built by
 # python/wnba_model_publish over the committed wehoop-wnba-stats-raw
 # store. NO cron on purpose -- the build is long and rate-budgeted and
@@ -38,7 +38,7 @@ on:
         required: false
         type: string
 
-# Shared with war_halving.yml: two publishers of one release would overwrite each other's card.
+# Shared with boban_repair.yml: two publishers of one release would overwrite each other's card.
 concurrency:
   group: wnba-player-impact-publish
   cancel-in-progress: false

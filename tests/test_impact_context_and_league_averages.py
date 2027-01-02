@@ -128,20 +128,14 @@ def _stub(monkeypatch, poss: int) -> None:
         B, "nba_player_ages", lambda s, **kw: pl.DataFrame({"player_id": _ids(), "age": [25.0] * n})
     )
 
-    def _darko(panel, ages, **kw):
-        last = int(panel["season"].max())
-        return pl.DataFrame(
-            {
-                "player_id": _ids(),
-                "last_season": pl.Series([last] * n, dtype=pl.Int64),
-                "forecast_season": pl.Series([last + 1] * n, dtype=pl.Int64),
-                "filtered_skill": [1.0] * n,
-                "projected_rating": [1.2] * n,
-                "projected_sd": [0.3] * n,
-            }
-        )
+    rated = []
 
-    monkeypatch.setattr(B, "nba_darko", _darko)
+    def _boban(season, box_prior):
+        rated.append({"season": season, "box_prior": box_prior})
+        return pl.DataFrame({"player_id": _ids(), **{c: [1.0] * n for c in B.BOBAN_COLS}})
+
+    monkeypatch.setattr(B, "source", lambda *a, **kw: _boban)
+    return rated
 
 
 def test_impact_carries_rank_context_for_every_ranked_metric(monkeypatch, tmp_path):
@@ -226,9 +220,9 @@ def test_games_without_possessions_spares_the_listed_games():
 def test_league_averages_written_beside_each_season_in_three_formats(monkeypatch, tmp_path):
     # Possessions past every WNBA gate, so each metric with a value has a qualified cohort.
     _stub(monkeypatch, poss=4000)
-    B.build_wnba_player_impact([2024, 2025], tmp_path, box_prior_models={})
+    B.build_wnba_player_impact([1997, 1998], tmp_path, box_prior_models={})
     boban = {m for m in IMPACT_RANKED if m.startswith("boban_")}
-    for season, metrics in ((2024, set(IMPACT_RANKED) - boban), (2025, set(IMPACT_RANKED))):
+    for season, metrics in ((1997, set(IMPACT_RANKED) - boban), (1998, set(IMPACT_RANKED))):
         stem = tmp_path / f"wnba_player_impact_league_averages_{season}"
         for ext in ("parquet", "csv", "rds"):
             assert stem.with_suffix(f".{ext}").is_file()
@@ -238,7 +232,7 @@ def test_league_averages_written_beside_each_season_in_three_formats(monkeypatch
             "player_impact_playoffs",
             "player_impact_regular_season",
         }
-        # BOBAN needs two seasons of panel: null (so unqualified) in the first one.
+        # BOBAN is null (so unqualified) in the first season.
         assert set(avg["metric"].unique().to_list()) == metrics
         assert avg["level"].unique().to_list() == ["wnba"]
         rs = avg.filter(
@@ -259,3 +253,13 @@ def test_league_averages_ride_the_season_scoped_impact_upload(monkeypatch, tmp_p
         f"wnba_player_impact_league_averages_2025.{e}" for e in ("parquet", "csv", "rds")
     } <= names
     assert not any("2024" in n for n in names)
+
+
+def test_boban_is_asked_once_a_season_and_never_for_the_first(monkeypatch, tmp_path):
+    rated = _stub(monkeypatch, poss=100)
+    results = B.build_wnba_player_impact([1997, 1998], tmp_path, box_prior_models={})
+    frames = [pl.read_parquet(r["path"]) for r in results]
+    assert [f["boban_projected_rating"].null_count() for f in frames] == [frames[0].height, 0]
+    assert [r["season"] for r in rated] == [1998]
+    # Both season_type rows carry the same values.
+    assert frames[1].group_by("player_id").agg(pl.col("boban_filtered_skill").n_unique())["boban_filtered_skill"].max() == 1

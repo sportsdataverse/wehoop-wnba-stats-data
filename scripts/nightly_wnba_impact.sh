@@ -9,8 +9,8 @@
 #
 # Trailing window: the build covers the last WNBA_IMPACT_WINDOW seasons (default
 # 6, e.g. 2021:2026) because adj-RAPM takes the previous season's SPM as its
-# prior and DARKO needs a >= 2-season panel -- a one-season build ships an empty
-# prior and all-null darko_* columns. Only the CURRENT season is published and
+# prior -- a one-season build ships an empty one. BOBAN needs no earlier season
+# built: it starts from boban/pack_<season>.zip, a new one each May (boban/README.md). Only the CURRENT season is published and
 # committed; the trailing seasons are warm-up inputs. Republishing them would
 # move numbers already on the release (the raw store has been re-scraped since
 # the July backfill). They cost no stats.wnba.com calls: every trailing season
@@ -62,7 +62,7 @@ WINDOW="${WNBA_IMPACT_WINDOW:-6}"
 case "${WINDOW}" in
   ''|*[!0-9]*) echo "FATAL: WNBA_IMPACT_WINDOW must be an integer >= 2 (got '${WINDOW}')" >&2; exit 1 ;;
 esac
-[ "${WINDOW}" -ge 2 ] || { echo "FATAL: WNBA_IMPACT_WINDOW must be >= 2: DARKO needs a 2-season panel" >&2; exit 1; }
+[ "${WINDOW}" -ge 2 ] || { echo "FATAL: WNBA_IMPACT_WINDOW must be >= 2: adj-RAPM needs the previous season" >&2; exit 1; }
 START=$(( SEASON - WINDOW + 1 ))
 [ "${START}" -ge 1997 ] || START=1997
 RAW_STORE="${WNBA_RAW_STORE:-/mnt/sdv_repos/wehoop-wnba-stats-raw/wnba_stats/json}"

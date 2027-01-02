@@ -469,6 +469,7 @@ def _resolve_proxy_provider(no_proxy: bool, raw_store_dir: str | None = None):
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     if args.cmd == "impact":
+        from .boban import source
         from .builders import build_wnba_player_impact
 
         built = build_wnba_player_impact(
@@ -481,6 +482,7 @@ def main(argv=None) -> int:
             season_types=args.season_types,
             replacement_level=args.replacement_level,
             raw_store_dir=args.raw_store_dir,
+            boban=source(args.raw_store_dir, _REPO_DEFAULT),
         )
         total_rows = sum(b["rows"] for b in built)
         if built:

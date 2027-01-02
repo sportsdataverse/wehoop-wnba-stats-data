@@ -27,9 +27,10 @@ DARKO engines behind ``nba_player_impact`` — fed WNBA possessions
   logs (OLS wins ~ total margin); ``replacement_level`` defaults to ``-2.0``
   per 100 (the basketball-reference VORP convention) because the module
   intentionally ships no invented default.
-* DARKO (``nba_darko``) — Kalman forecast off the multi-season RAPM panel
-  accumulated **within this invocation**; seasons before the panel has two
-  distinct seasons carry null ``boban_*`` columns (BOBAN, renamed from darko_*).
+* BOBAN (``boban``) — each player's belief from the seasons before, the
+  season's box prior and its lineups in one fit. A finished season comes from
+  ``boban/history.parquet``, the one in progress is rated here. ``boban_*`` is
+  null in the first season (the columns were called ``darko_*`` until BB-D11).
 
 Season-year convention: WNBA seasons are SINGLE CALENDAR YEARS (2024 is just
 2024) — there is no start/end-year split anywhere in this module, unlike the
@@ -38,8 +39,7 @@ under the calendar year.
 
 Fidelity note for single-season runs (the nightly cron): pass a few trailing
 seasons (e.g. ``--seasons 2021:2025``) — the per-game possession cache makes
-prior seasons cheap, and they give adj-RAPM a real prior and DARKO a real
-panel. Re-uploading trailing seasons is safe (``--clobber``).
+prior seasons cheap, and they give adj-RAPM a real prior. Re-uploading trailing seasons is safe (``--clobber``).
 
 Live access notes: stats.wnba.com behaves like stats.nba.com (hangs on
 datacenter/cloud IPs). With ``raw_store_dir`` pointing at a committed
@@ -67,11 +67,8 @@ from sportsdataverse.nba import (
     nba_adj_rapm,
     nba_box_logs,
     nba_bpm,
-    nba_darko,
     nba_player_ages,
     nba_player_identity,
-    nba_player_impact_context,
-    nba_player_impact_league_averages,
     nba_player_positions,
     nba_raw_store_season_frame,
     nba_spm,
@@ -95,6 +92,7 @@ from sportsdataverse.wnba.wnba_stats import (
 )
 from wnba_data_build.io import RDS_CLASS
 
+from .boban import BOBAN_COLS, BOBAN_NOTE, Rated, source
 from .current_impact import (
     D38_COLUMNS,
     NO_POSSESSIONS,
@@ -103,6 +101,7 @@ from .current_impact import (
     filled_ages,
     load_box_prior_models,
 )
+from .impact_ranks import impact_context, impact_league_averages
 
 _LOG = logging.getLogger(__name__)
 
@@ -123,7 +122,8 @@ WAR_NOTE = (
     "per 100 (basketball-reference VORP convention)"
 )
 
-_BOBAN_COLS = ["boban_filtered_skill", "boban_projected_rating", "boban_projected_sd"]
+#: The first published season: the only one with no earlier season to learn from.
+FIRST_SEASON = 1997
 
 
 def _season_str(year: int) -> str:
@@ -359,7 +359,7 @@ def _blend_by_poss(
     """Possession-weighted combination of a regular-season and playoff frame.
 
     The ONE forward-carrying rule: both the next season's adj-RAPM prior and the
-    DARKO panel row use this. A WNBA playoff sample is a handful of games, so a
+    blended RAPM use this. A WNBA playoff sample is a handful of games, so a
     straight "most recent estimate wins" carry would let a thin sample override
     a full-season one -- adding playoffs would then DEGRADE every
     regular-season row. Weighting by possessions keeps the full RS sample
@@ -397,6 +397,26 @@ def _blend_by_poss(
     return joined.select("player_id", *exprs)
 
 
+def boban_panel_row(impact: pl.DataFrame) -> pl.DataFrame:
+    """A season's blended RAPM, ``player_id, rating, weight``: what BOBAN read until 2027-01-05.
+
+    Kept for ``boban_repair``, which checks the old files with it.
+    """
+
+    def pick(t: str) -> pl.DataFrame:
+        return (
+            impact.filter(pl.col("season_type") == t)
+            .select(
+                "player_id",
+                pl.col("rapm").alias("rating"),
+                (pl.col("off_poss") + pl.col("def_poss")).alias("weight"),
+            )
+            .drop_nulls()
+        )
+
+    return _blend_by_poss(pick("Regular Season"), pick("Playoffs"), ["rating"], "weight").sort("player_id")
+
+
 def _write_model_card(
     out_dir: Path,
     results: list[dict],
@@ -409,7 +429,7 @@ def _write_model_card(
         "dataset": "wnba_player_impact",
         "description": (
             "Consolidated per-season WNBA player-impact table: RAPM, adj-RAPM, "
-            "SPM, BPM 2.0, WAR, and DARKO forecasts joined on player_id. One "
+            "SPM, BPM 2.0, WAR, and BOBAN joined on player_id. One "
             "parquet per season, one row per player-season-season_type. Base "
             "population = players with possession lineup data (RAPM-rated)."
         ),
@@ -459,15 +479,7 @@ def _write_model_card(
             ),
             "bpm": "sportsdataverse.nba.nba_bpm (BPM 2.0, season granularity)",
             "war": WAR_NOTE.format(replacement_level=replacement_level),
-            "darko": (
-                "sportsdataverse.nba.nba_darko on a SEASON-GRANULAR panel: one "
-                "row per player-season whose rating is the possession-weighted "
-                "blend of Regular Season + Playoffs (DARKO's aging curve and "
-                "process variance are per-season quantities, so playoffs enter "
-                "as a blend, not a second time step). DARKO projects the NEXT "
-                "season, so both season_type rows carry the same projection; "
-                "boban_* (renamed from darko_*) columns are null until the panel spans >= 2 seasons"
-            ),
+            "darko": BOBAN_NOTE,
         },
         "possession_pipeline_version": PIPELINE_VERSION,
         "lineup_source": lineup_source,
@@ -899,11 +911,12 @@ def build_wnba_player_impact(
     proxy_provider: Optional[ProxyProvider] = None,
     raw_store_dir: Optional[str] = None,
     box_prior_models: Optional[dict] = None,
+    boban: Optional[Rated] = None,
 ) -> list[dict]:
     """Build per-season consolidated WNBA player-impact tables and write parquet.
 
-    Seasons are processed earliest-to-latest so the adj-RAPM prior and the
-    DARKO panel flow forward. Seasons whose possession compile comes back
+    Seasons are processed earliest-to-latest so the adj-RAPM prior flows
+    forward. Seasons whose possession compile comes back
     empty (not yet played / no data) are skipped with a notice.
 
     Args:
@@ -939,6 +952,7 @@ def build_wnba_player_impact(
             (``current_impact.D38_COLUMNS``, Regular Season rows only); default
             the committed ``models/box_prior_v2.json``. A season without a model
             gets the columns null.
+        boban: ``(season, box prior) -> the BOBAN columns``; default ``boban.source``.
 
     Returns:
         List of ``{"season": int, "rows": int, "path": str}`` dicts, one per
@@ -965,7 +979,6 @@ def build_wnba_player_impact(
     results: list[dict] = []
     spm_records: list[dict] = []
     prev_spm: Optional[pl.DataFrame] = None
-    panel_frames: list[pl.DataFrame] = []
     age_frames: list[pl.DataFrame] = []
     built_season_types: list[str] = []
 
@@ -984,12 +997,17 @@ def build_wnba_player_impact(
         raw_store_dir,
     )
 
+    def season_ages(year: int) -> pl.DataFrame:
+        ages = nba_player_ages(_season_str(year), league_id=_WNBA_LEAGUE_ID, fetch=_biostats)
+        return ages.with_columns(pl.lit(year, dtype=pl.Int64).alias("season"))
+
+    if boban is None:
+        boban = source(raw_store_dir)
+
     for season in sorted(seasons):
         s_str = _season_str(season)
         frames: list[pl.DataFrame] = []
-        rapm_rs: Optional[pl.DataFrame] = None
         spm_rs: Optional[pl.DataFrame] = None
-        rapm_po: Optional[pl.DataFrame] = None
         spm_po: Optional[pl.DataFrame] = None
         coef = None
         pts_per_win = None
@@ -1083,10 +1101,10 @@ def build_wnba_player_impact(
             war = player_war(rapm, replacement_level=replacement_level, pts_per_win=pts_per_win)
 
             if stype == "Regular Season":
-                rapm_rs, spm_rs = rapm, spm
+                spm_rs = spm
                 d38_in = (poss, logs["player"], logs["team"])
             else:
-                rapm_po, spm_po = rapm, spm
+                spm_po = spm
 
             impact = rapm
             impact = _join_on_player(
@@ -1131,67 +1149,16 @@ def build_wnba_player_impact(
         if not frames:
             continue
 
-        # --- DARKO panel: ONE row per player-season ---------------------------
-        # DARKO is a per-season Kalman filter + aging curve projecting NEXT
-        # season. Inserting a playoff time step would apply a season of aging
-        # twice and mis-scale the per-season process variance, so playoff form
-        # enters as a possession-weighted blend instead of a second step.
-        panel_rs = rapm_rs.select(
-            "player_id",
-            pl.col("rapm").alias("rating"),
-            (pl.col("off_poss") + pl.col("def_poss")).alias("weight"),
-        )
-        panel_po = (
-            rapm_po.select(
-                "player_id",
-                pl.col("rapm").alias("rating"),
-                (pl.col("off_poss") + pl.col("def_poss")).alias("weight"),
-            )
-            if rapm_po is not None
-            else None
-        )
-        panel_frames.append(
-            _blend_by_poss(panel_rs, panel_po, ["rating"], "weight").with_columns(
-                pl.lit(season, dtype=pl.Int64).alias("season")
-            )
-        )
-        age_frames.append(
-            nba_player_ages(s_str, league_id=_WNBA_LEAGUE_ID, fetch=_biostats).with_columns(
-                pl.lit(season, dtype=pl.Int64).alias("season")
-            )
-        )
-        panel = pl.concat(panel_frames)
-        if panel["season"].n_unique() >= 2:
-            darko = nba_darko(panel, pl.concat(age_frames))
-            darko_season = darko.filter(pl.col("last_season") == season).select(
-                "player_id",
-                pl.col("filtered_skill").alias("boban_filtered_skill"),
-                pl.col("projected_rating").alias("boban_projected_rating"),
-                pl.col("projected_sd").alias("boban_projected_sd"),
-            )
-        else:
-            darko_season = None
-
-        # DARKO projects NEXT season, which is not a playoff-specific quantity:
-        # both season_type rows carry the same projection.
-        out_frames = []
-        for f in frames:
-            if darko_season is not None:
-                f = _join_on_player(f, darko_season, "darko")
-            else:
-                f = f.with_columns([pl.lit(None, dtype=pl.Float64).alias(c) for c in _BOBAN_COLS])
-            out_frames.append(f)
-        impact = pl.concat(out_frames, how="vertical")
-        # <metric>_n / _rank / _pct per (season, season_type), gated on each metric's sample.
-        impact = nba_player_impact_context(impact, league_id=_WNBA_LEAGUE_ID)
+        age_frames.append(season_ages(season))
         # BB-D38: box prior v2 + the season rating shrunk toward it (fixed penalty), Regular
-        # Season rows only, appended last so every earlier column keeps its place.
+        # Season rows only.
         model = models.get(season)
         uncovered = _games_without_possessions(d38_in[0], d38_in[2]) if d38_in is not None else 0
         if uncovered:
             print(
                 f"::warning::impact: season={season} {uncovered} regular-season team-log games have no "
-                "possessions -- BB-D38 columns null (its rating and box prior must rest on the same games)",
+                "possessions -- BB-D38 columns null (its rating and box prior must rest on the same games), "
+                "BOBAN rated with its own box prior",
                 flush=True,
             )
         if model is not None and d38_in is not None and not uncovered:
@@ -1217,11 +1184,27 @@ def build_wnba_player_impact(
             d38 = d38.with_columns(pl.lit("Regular Season").alias("season_type"))
         else:
             if not uncovered:
-                print(f"impact: season={season} no box prior model -- BB-D38 columns null")
+                print(
+                    f"::warning::impact: season={season} no box prior model -- BB-D38 columns null, "
+                    "BOBAN rated with its own box prior",
+                    flush=True,
+                )
             d38 = pl.DataFrame(
                 schema={"player_id": pl.Int64, "season_type": pl.Utf8}
                 | {c: pl.Float64 for c in D38_COLUMNS}
             )
+
+        # --- BOBAN (boban): both season_type rows carry the same values ------------------------
+        if season == FIRST_SEASON:
+            columns = pl.DataFrame(
+                schema={"player_id": pl.Int64, **dict.fromkeys(BOBAN_COLS, pl.Float64)}
+            )
+        else:
+            columns = boban(season, d38)
+        impact = pl.concat([_join_on_player(f, columns, "boban") for f in frames], how="vertical")
+        # <metric>_n / _rank / _pct per (season, season_type), gated on each metric's sample.
+        impact = impact_context(impact)
+        # Appended last so every earlier column keeps its place.
         joined = impact.join(d38, on=["player_id", "season_type"], how="left")
         if joined.height != impact.height:
             raise ValueError(f"impact: season={season} BB-D38 join changed the row count")
@@ -1247,7 +1230,7 @@ def build_wnba_player_impact(
         )
         # League-average rows (one per season type and metric), same three formats and tag:
         # the ``_{season}`` suffix puts them in the season-scoped upload set.
-        averages = nba_player_impact_league_averages(impact, league_id=_WNBA_LEAGUE_ID)
+        averages = impact_league_averages(impact)
         avg_stem = out_dir / f"wnba_player_impact_league_averages_{season}"
         averages.write_parquet(avg_stem.with_suffix(".parquet"))
         averages.write_csv(avg_stem.with_suffix(".csv"))
@@ -1264,8 +1247,7 @@ def build_wnba_player_impact(
         if spm_po is not None:
             # weight_col="min" (minutes), not possessions -- SPM's own frame
             # doesn't carry a possession count, so minutes is the defensible
-            # proxy here (see _blend_by_poss's docstring for the
-            # possession-weighted case, the DARKO panel blend above).
+            # proxy here.
             prev_spm = _blend_by_poss(spm_rs, spm_po, ["ospm", "dspm", "spm"], "min")
         else:
             prev_spm = spm_rs
