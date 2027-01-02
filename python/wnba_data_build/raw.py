@@ -33,6 +33,7 @@ import urllib.parse
 import urllib.request
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -242,6 +243,34 @@ def season_game_ids(root: str | Path, season: int) -> list[str]:
                 if row[idx] is not None:
                     out.add(str(row[idx]).zfill(10))
     return sorted(out)
+
+
+# Every season opens in May, so from June on a season without a game index is a fault.
+_INDEX_EXPECTED_FROM_MONTH = 6
+
+
+def season_games(
+    root: str | Path, endpoint: str, season: int, *, today: date | None = None
+) -> list[str]:
+    """Game ids to build ``season`` from: the index, else what ``endpoint`` captured.
+
+    A URL root has no listing to fall back on. Before June of ``season`` the index
+    can simply not exist yet, and that season has no games: ``[]``, so the builders
+    skip it. From January to May the daily job builds exactly such a season. Later,
+    or for a past season, a missing index still raises: an empty answer there would
+    be a green run that published nothing.
+
+    >>> season_games(RAW_BASE, "playbyplayv3", 2027, today=date(2027, 1, 2))  # doctest: +SKIP
+    []
+    """
+    if game_ids := season_game_ids(root, season):
+        return game_ids
+    if _is_url(root):
+        today = today or date.today()
+        if (today.year, today.month) < (season, _INDEX_EXPECTED_FROM_MONTH):
+            print(f"{endpoint} {season}: no game index yet, the season has no games")
+            return []
+    return available_games(root, endpoint, season)
 
 
 _RAW_GITHUB = re.compile(r"^https://raw\.githubusercontent\.com/([^/]+)/([^/]+)/([^/]+)/(.+)$")
