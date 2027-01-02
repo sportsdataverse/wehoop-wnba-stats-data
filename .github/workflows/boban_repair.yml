@@ -1,7 +1,7 @@
 name: WNBA BOBAN repair (one time, by hand)
 
 # Replaces the BOBAN columns of the published wnba_player_impact files, which until 2027-01-05 held each
-# season's own RAPM, with the joint filter's (python/wnba_model_publish/boban_joint.py), re-ranks SPM and
+# season's own RAPM, with the new rating's (python/wnba_model_publish/boban.py), re-ranks SPM and
 # BPM on their own minimum samples (python/wnba_model_publish/impact_ranks.py), makes the league averages
 # of both again, and changes nothing else. Each season is checked first, one that is already right is
 # skipped, and the publish floors run on every season (python/wnba_model_publish/boban_repair.py). Merge
@@ -44,6 +44,7 @@ jobs:
           ref: ${{ github.ref }}
           sparse-checkout: |
             python
+            boban
             models
             scripts
             wnba_stats/player_impact

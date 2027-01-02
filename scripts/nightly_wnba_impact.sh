@@ -9,8 +9,8 @@
 #
 # Trailing window: the build covers the last WNBA_IMPACT_WINDOW seasons (default
 # 6, e.g. 2021:2026) because adj-RAPM takes the previous season's SPM as its
-# prior -- a one-season build ships an empty one. BOBAN reads every season before
-# the window from the published files and possessions. Only the CURRENT season is published and
+# prior -- a one-season build ships an empty one. BOBAN needs no earlier season
+# built: it starts from boban/pack_<season>.zip, a new one each May (boban/README.md). Only the CURRENT season is published and
 # committed; the trailing seasons are warm-up inputs. Republishing them would
 # move numbers already on the release (the raw store has been re-scraped since
 # the July backfill). They cost no stats.wnba.com calls: every trailing season

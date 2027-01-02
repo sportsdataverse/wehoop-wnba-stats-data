@@ -130,14 +130,11 @@ def _stub(monkeypatch, poss: int) -> None:
 
     rated = []
 
-    def _rate(poss_, box_prior, ages, season, belief):
-        rated.append({"poss": poss_, "box_prior": box_prior, "ages": ages, "season": season, "belief": belief})
-        columns = pl.DataFrame({"player_id": _ids(), **{c: [1.0] * n for c in B.BOBAN_COLS}})
-        # A belief that names every season it has seen.
-        now = pl.DataFrame({"season": [season]})
-        return columns, now if belief is None else pl.concat([belief, now])
+    def _boban(season, box_prior):
+        rated.append({"season": season, "box_prior": box_prior})
+        return pl.DataFrame({"player_id": _ids(), **{c: [1.0] * n for c in B.BOBAN_COLS}})
 
-    monkeypatch.setattr(B, "rate", _rate)
+    monkeypatch.setattr(B, "source", lambda *a, **kw: _boban)
     return rated
 
 
@@ -223,9 +220,9 @@ def test_games_without_possessions_spares_the_listed_games():
 def test_league_averages_written_beside_each_season_in_three_formats(monkeypatch, tmp_path):
     # Possessions past every WNBA gate, so each metric with a value has a qualified cohort.
     _stub(monkeypatch, poss=4000)
-    B.build_wnba_player_impact([2024, 2025], tmp_path, box_prior_models={})
+    B.build_wnba_player_impact([1997, 1998], tmp_path, box_prior_models={})
     boban = {m for m in IMPACT_RANKED if m.startswith("boban_")}
-    for season, metrics in ((2024, set(IMPACT_RANKED) - boban), (2025, set(IMPACT_RANKED))):
+    for season, metrics in ((1997, set(IMPACT_RANKED) - boban), (1998, set(IMPACT_RANKED))):
         stem = tmp_path / f"wnba_player_impact_league_averages_{season}"
         for ext in ("parquet", "csv", "rds"):
             assert stem.with_suffix(f".{ext}").is_file()
@@ -235,7 +232,7 @@ def test_league_averages_written_beside_each_season_in_three_formats(monkeypatch
             "player_impact_playoffs",
             "player_impact_regular_season",
         }
-        # BOBAN needs two seasons of panel: null (so unqualified) in the first one.
+        # BOBAN is null (so unqualified) in the first season.
         assert set(avg["metric"].unique().to_list()) == metrics
         assert avg["level"].unique().to_list() == ["wnba"]
         rs = avg.filter(
@@ -258,45 +255,11 @@ def test_league_averages_ride_the_season_scoped_impact_upload(monkeypatch, tmp_p
     assert not any("2024" in n for n in names)
 
 
-def test_boban_carries_one_belief_through_the_seasons(monkeypatch, tmp_path):
-    """One step per season, not per season_type: a playoff step would age everybody twice."""
+def test_boban_is_asked_once_a_season_and_never_for_the_first(monkeypatch, tmp_path):
     rated = _stub(monkeypatch, poss=100)
-    results = B.build_wnba_player_impact([2023, 2024, 2025], tmp_path, box_prior_models={})
+    results = B.build_wnba_player_impact([1997, 1998], tmp_path, box_prior_models={})
     frames = [pl.read_parquet(r["path"]) for r in results]
-    assert [f["boban_projected_rating"].null_count() for f in frames] == [frames[0].height, 0, 0]
-    assert [r["season"] for r in rated] == [2023, 2024, 2025]
-    assert rated[0]["belief"] is None
-    assert rated[2]["belief"]["season"].to_list() == [2023, 2024]
-    assert sorted(rated[1]["ages"]["season"].unique().to_list()) == [2023, 2024]
-
-
-def test_a_season_seeded_from_published_files_equals_the_full_build(monkeypatch, tmp_path):
-    """The nightly builds a few seasons: the earlier ones' files must stand in for building them."""
-    rated = _stub(monkeypatch, poss=100)
-    chain = B.build_wnba_player_impact([2023, 2024, 2025], tmp_path / "chain", box_prior_models={})
-    past = {r["season"]: pl.read_parquet(r["path"]) for r in chain[:2]}
-    want = list(rated)
-    rated.clear()
-    asked = []
-
-    def past_possessions(season):
-        asked.append(season)
-        return want[season - 2023]["poss"]
-
-    kw = dict(box_prior_models={}, history=past)
-    with pytest.raises(ValueError, match="history needs past_possessions"):
-        B.build_wnba_player_impact([2025], tmp_path / "none", **kw)
-    with pytest.raises(ValueError, match="history ends in 2024, the build starts in 2026"):
-        B.build_wnba_player_impact([2026], tmp_path / "gap", past_possessions=past_possessions, **kw)
-    seeded = B.build_wnba_player_impact(
-        [2025], tmp_path / "seeded", past_possessions=past_possessions, **kw
-    )
-    assert [r["season"] for r in seeded] == [2025]
-    assert asked == [2023, 2024]
-    assert [r["season"] for r in rated] == [2023, 2024, 2025]
-    for got, full in zip(rated, want):
-        assert got["poss"].equals(full["poss"]) and got["ages"].equals(full["ages"])
-    assert rated[2]["belief"].equals(want[2]["belief"])
-    new = pl.read_parquet(seeded[0]["path"])
-    boban = [c for c in new.columns if c.startswith("boban_")]
-    assert new.select("player_id", *boban).equals(pl.read_parquet(chain[2]["path"]).select("player_id", *boban))
+    assert [f["boban_projected_rating"].null_count() for f in frames] == [frames[0].height, 0]
+    assert [r["season"] for r in rated] == [1998]
+    # Both season_type rows carry the same values.
+    assert frames[1].group_by("player_id").agg(pl.col("boban_filtered_skill").n_unique())["boban_filtered_skill"].max() == 1

@@ -62,10 +62,11 @@ SPM coefficients are fit ONCE per season on regular-season RAPM (a ~15-game
 playoff sample would train noise on noise), and adj-RAPM's prior is the
 *previous* season's possession-weighted RS+PO SPM blend — a gap season
 deliberately breaks the prior chain. BOBAN takes one step a season
-(`python/wnba_model_publish/boban_joint.py`): beliefs age a year, read the
-season's box prior as a noisy measurement, and are then updated by every
-regular-season possession at once. There is no playoff step, because it would
-apply a season of aging twice. Files published before January 5, 2027 held a
+(`python/wnba_model_publish/boban.py`): beliefs age a year, read the season's
+box prior as a noisy measurement, and are then updated by every regular-season
+possession at once. Its settings and the belief about every player
+are fitted once a year and come as `boban/pack_<season>.zip`; the finished
+seasons are in `boban/history.parquet` (`boban/README.md`). Files published before January 5, 2027 held a
 Kalman filter of plain RAPM that returned the season's own RAPM; what the
 evaluation below says about the projection was written about those files.
 

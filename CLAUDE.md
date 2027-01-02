@@ -327,7 +327,7 @@ uv run python -m wnba_model_publish upload \
 
 # The SCHEDULED path (droplet cron `30 10 * 5-10 *` ET, after the 09:00 stats-raw
 # refresh): builds a trailing window (WNBA_IMPACT_WINDOW, default 6 -> 2021:2026)
-# so adj-RAPM gets its prior (BOBAN reads every earlier season from the release), but publishes + commits the
+# so adj-RAPM gets its prior (BOBAN has its own in boban/, a new pack each May: boban/README.md), but publishes + commits the
 # CURRENT season only (parquet + card into wnba_stats/player_impact/). Local raw
 # store, PROXY_* lifted from ~/.Renviron.
 bash scripts/nightly_wnba_impact.sh            # defaults to the current season
@@ -413,7 +413,7 @@ scales it by games played; a null or non-finite float raises. Each build writes 
 *default*; `--dry-run` is the opt-out that plans the uploads without touching
 the release. Always run `--dry-run` first and inspect the plan, then rerun
 the identical command without it. Seasons build earliest-to-latest so
-multi-season priors (adj-RAPM / BOBAN) flow forward — for a single-season
+multi-season priors (adj-RAPM) flow forward — for a single-season
 refresh pass a few trailing seasons (e.g. `2021:2026`).
 
 `wnba_player_impact`'s scheduled runs live on the DROPLET, not in CI: `scripts/nightly_wnba_impact.sh`

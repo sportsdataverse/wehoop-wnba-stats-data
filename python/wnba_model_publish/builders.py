@@ -27,10 +27,10 @@ DARKO engines behind ``nba_player_impact`` — fed WNBA possessions
   logs (OLS wins ~ total margin); ``replacement_level`` defaults to ``-2.0``
   per 100 (the basketball-reference VORP convention) because the module
   intentionally ships no invented default.
-* BOBAN (``boban_joint``) — a filter over every season since the first one:
-  each player's belief from the seasons before, the season's box prior and its
-  regular-season lineups in one fit. ``boban_*`` is null in the first season
-  (the columns were called ``darko_*`` until BB-D11).
+* BOBAN (``boban``) — each player's belief from the seasons before, the
+  season's box prior and its lineups in one fit. A finished season comes from
+  ``boban/history.parquet``, the one in progress is rated here. ``boban_*`` is
+  null in the first season (the columns were called ``darko_*`` until BB-D11).
 
 Season-year convention: WNBA seasons are SINGLE CALENDAR YEARS (2024 is just
 2024) — there is no start/end-year split anywhere in this module, unlike the
@@ -39,9 +39,7 @@ under the calendar year.
 
 Fidelity note for single-season runs (the nightly cron): pass a few trailing
 seasons (e.g. ``--seasons 2021:2025``) — the per-game possession cache makes
-prior seasons cheap, and they give adj-RAPM a real prior. BOBAN reads every
-season before them from the release (``history``, ``released_possessions``).
-Re-uploading trailing seasons is safe (``--clobber``).
+prior seasons cheap, and they give adj-RAPM a real prior. Re-uploading trailing seasons is safe (``--clobber``).
 
 Live access notes: stats.wnba.com behaves like stats.nba.com (hangs on
 datacenter/cloud IPs). With ``raw_store_dir`` pointing at a committed
@@ -94,7 +92,7 @@ from sportsdataverse.wnba.wnba_stats import (
 )
 from wnba_data_build.io import RDS_CLASS
 
-from .boban_joint import BOBAN_COLS, BOBAN_NOTE, Possessions, rate
+from .boban import BOBAN_COLS, BOBAN_NOTE, Rated, source
 from .current_impact import (
     D38_COLUMNS,
     NO_POSSESSIONS,
@@ -913,13 +911,12 @@ def build_wnba_player_impact(
     proxy_provider: Optional[ProxyProvider] = None,
     raw_store_dir: Optional[str] = None,
     box_prior_models: Optional[dict] = None,
-    history: Optional[dict[int, pl.DataFrame]] = None,
-    past_possessions: Optional[Possessions] = None,
+    boban: Optional[Rated] = None,
 ) -> list[dict]:
     """Build per-season consolidated WNBA player-impact tables and write parquet.
 
-    Seasons are processed earliest-to-latest so the adj-RAPM prior and the
-    BOBAN belief flow forward. Seasons whose possession compile comes back
+    Seasons are processed earliest-to-latest so the adj-RAPM prior flows
+    forward. Seasons whose possession compile comes back
     empty (not yet played / no data) are skipped with a notice.
 
     Args:
@@ -955,11 +952,7 @@ def build_wnba_player_impact(
             (``current_impact.D38_COLUMNS``, Regular Season rows only); default
             the committed ``models/box_prior_v2.json``. A season without a model
             gets the columns null.
-        history: ``{season: published impact rows}`` of every season before the first one
-            built. BOBAN's belief is rolled through them, because it needs a player's whole
-            career; nothing else reads them.
-        past_possessions: ``season -> regular-season possessions`` of the seasons in ``history``
-            (``boban_joint.released_possessions``); needed with it.
+        boban: ``(season, box prior) -> the BOBAN columns``; default ``boban.source``.
 
     Returns:
         List of ``{"season": int, "rows": int, "path": str}`` dicts, one per
@@ -986,7 +979,6 @@ def build_wnba_player_impact(
     results: list[dict] = []
     spm_records: list[dict] = []
     prev_spm: Optional[pl.DataFrame] = None
-    belief: Optional[pl.DataFrame] = None
     age_frames: list[pl.DataFrame] = []
     built_season_types: list[str] = []
 
@@ -1009,16 +1001,8 @@ def build_wnba_player_impact(
         ages = nba_player_ages(_season_str(year), league_id=_WNBA_LEAGUE_ID, fetch=_biostats)
         return ages.with_columns(pl.lit(year, dtype=pl.Int64).alias("season"))
 
-    # Earlier seasons enter BOBAN's belief only: they are not rebuilt, and the adj-RAPM prior does not read them.
-    history = history or {}
-    if history and max(history) + 1 != min(seasons):
-        raise ValueError(f"history ends in {max(history)}, the build starts in {min(seasons)}")
-    if history and past_possessions is None:
-        raise ValueError("history needs past_possessions: BOBAN reads the earlier seasons' lineups")
-    for past in sorted(history):
-        age_frames.append(season_ages(past))
-        box_prior = history[past].filter(pl.col("season_type") == "Regular Season")
-        _, belief = rate(past_possessions(past), box_prior, pl.concat(age_frames), past, belief)
+    if boban is None:
+        boban = source(raw_store_dir)
 
     for season in sorted(seasons):
         s_str = _season_str(season)
@@ -1174,7 +1158,7 @@ def build_wnba_player_impact(
             print(
                 f"::warning::impact: season={season} {uncovered} regular-season team-log games have no "
                 "possessions -- BB-D38 columns null (its rating and box prior must rest on the same games), "
-                "BOBAN rated without a box prior",
+                "BOBAN rated with its own box prior",
                 flush=True,
             )
         if model is not None and d38_in is not None and not uncovered:
@@ -1202,7 +1186,7 @@ def build_wnba_player_impact(
             if not uncovered:
                 print(
                     f"::warning::impact: season={season} no box prior model -- BB-D38 columns null, "
-                    "BOBAN rated without a box prior",
+                    "BOBAN rated with its own box prior",
                     flush=True,
                 )
             d38 = pl.DataFrame(
@@ -1210,14 +1194,14 @@ def build_wnba_player_impact(
                 | {c: pl.Float64 for c in D38_COLUMNS}
             )
 
-        # --- BOBAN: one belief per player, carried through the seasons (boban_joint) -----------
-        # Regular-season lineups only, as its settings were fitted: both season_type rows carry the
-        # same values. The first season has nothing before it and stays null.
-        first = belief is None
-        boban, belief = rate(d38_in[0], d38, pl.concat(age_frames), season, belief)
-        if first:
-            boban = boban.with_columns(pl.lit(None, dtype=pl.Float64).alias(c) for c in BOBAN_COLS)
-        impact = pl.concat([_join_on_player(f, boban, "boban") for f in frames], how="vertical")
+        # --- BOBAN (boban): both season_type rows carry the same values ------------------------
+        if season == FIRST_SEASON:
+            columns = pl.DataFrame(
+                schema={"player_id": pl.Int64, **dict.fromkeys(BOBAN_COLS, pl.Float64)}
+            )
+        else:
+            columns = boban(season, d38)
+        impact = pl.concat([_join_on_player(f, columns, "boban") for f in frames], how="vertical")
         # <metric>_n / _rank / _pct per (season, season_type), gated on each metric's sample.
         impact = impact_context(impact)
         # Appended last so every earlier column keeps its place.

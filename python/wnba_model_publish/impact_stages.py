@@ -13,7 +13,7 @@ One numbered stage per engine, parquet handoffs under
     06 war         -> war_{rs,po}.parquet
     07 darko       -> darko.parquet in the LAST season's dir (needs >= 2 seasons).
                       Kept to study the filter: the published BOBAN is not
-                      this one since 2027-01-05 (``boban_joint``)
+                      this one since 2027-01-05 (``boban``)
 
 Every engine call goes through the ``builders`` module seam (``B.nba_rapm``
 etc. — the engines are the shared sdv-py NBA implementations, league-bound via
