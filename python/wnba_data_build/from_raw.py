@@ -162,9 +162,7 @@ def process_season(
     from wnba_data_build import raw
 
     if game_ids is None:
-        game_ids = raw.season_game_ids(root, season) or raw.available_games(
-            root, "playbyplayv3", season
-        )
+        game_ids = raw.season_games(root, "playbyplayv3", season)
 
     acc: dict[str, list[pl.DataFrame]] = {
         "enhanced_pbp": [],

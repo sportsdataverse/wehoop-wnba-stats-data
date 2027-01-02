@@ -139,9 +139,7 @@ def build_game_dataset(
         raise ValueError(f"{dataset.key} is derived; build it with its own builder")
 
     if game_ids is None:
-        game_ids = raw.season_game_ids(root, season) or raw.available_games(
-            root, dataset.endpoint, season
-        )
+        game_ids = raw.season_games(root, dataset.endpoint, season)
 
     frames: list[pl.DataFrame] = []
     for gid, payload in raw.iter_game_payloads(root, dataset.endpoint, game_ids):
@@ -183,9 +181,7 @@ def build_pbp(root: str | Path, season: int, game_ids: list[str] | None = None) 
     across rebuilds.
     """
     if game_ids is None:
-        game_ids = raw.season_game_ids(root, season) or raw.available_games(
-            root, "playbyplayv3", season
-        )
+        game_ids = raw.season_games(root, "playbyplayv3", season)
     frames: list[pl.DataFrame] = []
     for gid, payload in raw.iter_game_payloads(root, "playbyplayv3", game_ids):
         rows = pbp_rows(payload)
@@ -439,9 +435,7 @@ def build_boxscores(
 ) -> pl.DataFrame:
     """Season traditional boxscores, player- or team-level, bound across games."""
     if game_ids is None:
-        game_ids = raw.season_game_ids(root, season) or raw.available_games(
-            root, "boxscoretraditionalv3", season
-        )
+        game_ids = raw.season_games(root, "boxscoretraditionalv3", season)
     frames: list[pl.DataFrame] = []
     for gid, payload in raw.iter_game_payloads(root, "boxscoretraditionalv3", game_ids):
         rows = boxscore_rows(payload, team_level=team_level)

@@ -8,6 +8,8 @@ and skip otherwise, so CI without the sibling still passes.
 from __future__ import annotations
 
 import json
+import urllib.error
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -148,6 +150,35 @@ def test_available_games_rejects_url_roots() -> None:
     """GitHub serves files, not listings — fail loudly rather than return nothing."""
     with pytest.raises(ValueError, match="local root"):
         raw.available_games(raw.RAW_BASE, "playbyplayv3", 2025)
+
+
+def test_season_games_without_an_index_on_a_url_root(monkeypatch: pytest.MonkeyPatch) -> None:
+    """From January the daily job builds a season whose games don't exist yet (run 53303236068).
+
+    The store has no ``leaguegamelog`` file for it, so the host answers 404: nothing to
+    build. From June on, or for a past season, the same 404 is a fault and must be loud.
+    """
+
+    def not_found(req, timeout=60):
+        raise urllib.error.HTTPError(req.full_url, 404, "Not Found", {}, None)
+
+    monkeypatch.setattr(raw, "_urlopen", not_found)
+    for day in (date(2026, 12, 31), date(2027, 1, 2), date(2027, 5, 31)):
+        assert raw.season_games(raw.RAW_BASE, "playbyplayv3", 2027, today=day) == []
+    for season, day in ((2027, date(2027, 6, 1)), (2026, date(2027, 1, 2))):
+        with pytest.raises(ValueError, match="local root"):
+            raw.season_games(raw.RAW_BASE, "playbyplayv3", season, today=day)
+
+
+def test_season_games_prefers_the_index_then_the_local_listing(tmp_path: Path) -> None:
+    _write(tmp_path, "playbyplayv3/2025/1022500001.json", {"a": 1})
+    assert raw.season_games(tmp_path, "playbyplayv3", 2025) == ["1022500001"]
+    _write(
+        tmp_path,
+        "leaguegamelog/2025/regular-season.json",
+        {"resultSets": [{"headers": ["GAME_ID"], "rowSet": [["1022500001"], ["1022500002"]]}]},
+    )
+    assert raw.season_games(tmp_path, "playbyplayv3", 2025) == ["1022500001", "1022500002"]
 
 
 def test_url_root_survives_path_wrapping(monkeypatch: pytest.MonkeyPatch) -> None:
